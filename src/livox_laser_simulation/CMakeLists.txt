@@ -46,6 +46,11 @@ catkin_package(
         CATKIN_DEPENDS roscpp tf sensor_msgs std_msgs message_runtime
 )
 
+catkin_install_python(PROGRAMS
+        scripts/delete_gazebo_model_once.py
+        DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
 add_library(livox_laser_simulation SHARED src/livox_points_plugin.cpp src/livox_ode_multiray_shape.cpp)
 add_dependencies(livox_laser_simulation ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 target_link_libraries(livox_laser_simulation ${catkin_LIBRARIES} RayPlugin)

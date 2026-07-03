@@ -14,7 +14,7 @@
 #include <geometry_msgs/Point.h>
 #include <geometry_msgs/PointStamped.h>
 #include <geometry_msgs/PoseStamped.h>
-#include <geometry_msgs/Vector3Stamped.h>
+
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
 #include <pcl/point_cloud.h>
@@ -22,6 +22,7 @@
 #include <pcl_conversions/pcl_conversions.h>
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
+#include <std_msgs/Bool.h>
 #include <std_msgs/Float64.h>
 #include <std_msgs/String.h>
 #include <visualization_msgs/Marker.h>
@@ -109,31 +110,33 @@ struct TowerDetectorConfig
 
   std::string status_topic = "/wtb/tower_detector/status";
   std::string control_point_topic = "/wtb/tower_detector/control_point";
-  std::string control_pose_topic = "/wtb/tower_detector/control_pose";
-  std::string axis_direction_topic = "/wtb/tower_detector/axis_direction";
   std::string markers_topic = "/wtb/tower_detector/markers";
   std::string inlier_cloud_topic = "/wtb/tower_detector/inlier_cloud";
   std::string path_topic = "/wtb/tower_detector/path";
   std::string diameter_topic = "/wtb/tower_detector/diameter";
-  std::string radius_topic = "/wtb/tower_detector/radius";
+  std::string top_reached_topic = "/wtb/tower_detector/top_reached";
+  std::string top_point_topic = "/wtb/tower_detector/top_point";
 
   std::string param_namespace = "/wtb/tower_detector";
-  std::string legacy_param_namespace = "/tower";
 
   double update_rate = 2.0;
   double distance_threshold = 0.8;
   int num_iterations = 80;
-  double vertical_angle_max_deg = 15.0;
+  double vertical_angle_max_deg = 5.0;
   double min_inlier_ratio = 0.05;
   int min_line_inliers = 30;
   int min_points = 30;
   int max_sample_points = 3000;
-  double xy_tolerance = 1.5;
-  double xy_smoothing_alpha = 0.6;
+  int top_reject_count_threshold = 3;
+  int top_min_control_points = 3;
+  double top_min_height_gain = 10.0;
   double radius_min = 0.1;
   double radius_max = 10.0;
   double marker_cylinder_diameter = 0.6;
   double control_point_min_spacing = 1.5;
+  double tower_center_smoothing_alpha = 0.15;
+  double tower_center_jump_tolerance = 1.5;
+  double tower_inlier_center_tolerance = 2.0;
   int max_path_points = 5000;
 
   bool estimate_diameter_once = true;
@@ -152,16 +155,14 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
 
   readParam(nh, private_nh, "status_topic", config.status_topic);
   readParam(nh, private_nh, "control_point_topic", config.control_point_topic);
-  readParam(nh, private_nh, "control_pose_topic", config.control_pose_topic);
-  readParam(nh, private_nh, "axis_direction_topic", config.axis_direction_topic);
   readParam(nh, private_nh, "markers_topic", config.markers_topic);
   readParam(nh, private_nh, "inlier_cloud_topic", config.inlier_cloud_topic);
   readParam(nh, private_nh, "path_topic", config.path_topic);
   readParam(nh, private_nh, "diameter_topic", config.diameter_topic);
-  readParam(nh, private_nh, "radius_topic", config.radius_topic);
+  readParam(nh, private_nh, "top_reached_topic", config.top_reached_topic);
+  readParam(nh, private_nh, "top_point_topic", config.top_point_topic);
 
   readParam(nh, private_nh, "param_namespace", config.param_namespace);
-  readParam(nh, private_nh, "legacy_param_namespace", config.legacy_param_namespace);
 
   readParam(nh, private_nh, "update_rate", config.update_rate);
   readParam(nh, private_nh, "distance_threshold", config.distance_threshold);
@@ -171,12 +172,16 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
   readParam(nh, private_nh, "min_line_inliers", config.min_line_inliers);
   readParam(nh, private_nh, "min_points", config.min_points);
   readParam(nh, private_nh, "max_sample_points", config.max_sample_points);
-  readParam(nh, private_nh, "xy_tolerance", config.xy_tolerance);
-  readParam(nh, private_nh, "xy_smoothing_alpha", config.xy_smoothing_alpha);
+  readParam(nh, private_nh, "top_reject_count_threshold", config.top_reject_count_threshold);
+  readParam(nh, private_nh, "top_min_control_points", config.top_min_control_points);
+  readParam(nh, private_nh, "top_min_height_gain", config.top_min_height_gain);
   readParam(nh, private_nh, "radius_min", config.radius_min);
   readParam(nh, private_nh, "radius_max", config.radius_max);
   readParam(nh, private_nh, "marker_cylinder_diameter", config.marker_cylinder_diameter);
   readParam(nh, private_nh, "control_point_min_spacing", config.control_point_min_spacing);
+  readParam(nh, private_nh, "tower_center_smoothing_alpha", config.tower_center_smoothing_alpha);
+  readParam(nh, private_nh, "tower_center_jump_tolerance", config.tower_center_jump_tolerance);
+  readParam(nh, private_nh, "tower_inlier_center_tolerance", config.tower_inlier_center_tolerance);
   readParam(nh, private_nh, "max_path_points", config.max_path_points);
 
   readParam(nh, private_nh, "estimate_diameter_once", config.estimate_diameter_once);
@@ -192,10 +197,14 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
   config.min_line_inliers = std::max(1, config.min_line_inliers);
   config.min_points = std::max(2, config.min_points);
   config.max_sample_points = std::max(0, config.max_sample_points);
-  config.xy_tolerance = std::max(0.0, config.xy_tolerance);
-  config.xy_smoothing_alpha = clamp(config.xy_smoothing_alpha, 0.0, 1.0);
+  config.top_reject_count_threshold = std::max(1, config.top_reject_count_threshold);
+  config.top_min_control_points = std::max(1, config.top_min_control_points);
+  config.top_min_height_gain = std::max(0.0, config.top_min_height_gain);
   config.marker_cylinder_diameter = std::max(0.01, config.marker_cylinder_diameter);
   config.control_point_min_spacing = std::max(0.0, config.control_point_min_spacing);
+  config.tower_center_smoothing_alpha = clamp(config.tower_center_smoothing_alpha, 0.0, 1.0);
+  config.tower_center_jump_tolerance = std::max(0.0, config.tower_center_jump_tolerance);
+  config.tower_inlier_center_tolerance = std::max(0.0, config.tower_inlier_center_tolerance);
   config.max_path_points = std::max(1, config.max_path_points);
 
   const double safe_radius_min = std::min(config.radius_min, config.radius_max);
@@ -204,7 +213,6 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
   config.radius_max = std::max(config.radius_min, safe_radius_max);
 
   config.param_namespace = normalizeParamNamespace(config.param_namespace);
-  config.legacy_param_namespace = normalizeParamNamespace(config.legacy_param_namespace);
   return config;
 }
 
@@ -212,6 +220,7 @@ struct LineFitResult
 {
   bool valid = false;
   std::string reject_reason;
+  Eigen::Vector3d point = Eigen::Vector3d::Zero();
   Eigen::Vector3d direction = Eigen::Vector3d::UnitZ();
   std::vector<int> inlier_indices;
   int inliers = 0;
@@ -258,17 +267,15 @@ private:
     status_pub_ = nh_.advertise<std_msgs::String>(config_.status_topic, 1);
     control_point_pub_ =
         nh_.advertise<geometry_msgs::PointStamped>(config_.control_point_topic, 1);
-    control_pose_pub_ =
-        nh_.advertise<geometry_msgs::PoseStamped>(config_.control_pose_topic, 1);
-    axis_direction_pub_ =
-        nh_.advertise<geometry_msgs::Vector3Stamped>(config_.axis_direction_topic, 1);
     marker_pub_ =
         nh_.advertise<visualization_msgs::MarkerArray>(config_.markers_topic, 1);
     inlier_cloud_pub_ =
         nh_.advertise<sensor_msgs::PointCloud2>(config_.inlier_cloud_topic, 1);
     path_pub_ = nh_.advertise<nav_msgs::Path>(config_.path_topic, 1, true);
     diameter_pub_ = nh_.advertise<std_msgs::Float64>(config_.diameter_topic, 1, true);
-    radius_pub_ = nh_.advertise<std_msgs::Float64>(config_.radius_topic, 1, true);
+    top_reached_pub_ = nh_.advertise<std_msgs::Bool>(config_.top_reached_topic, 1, true);
+    top_point_pub_ = nh_.advertise<geometry_msgs::PointStamped>(config_.top_point_topic, 1, true);
+    publishTopReached(false);
 
     ROS_INFO_STREAM("[WTBTowerDetector] subscribing cloud: " << config_.cloud_topic);
     ROS_INFO_STREAM("[WTBTowerDetector] subscribing odom: " << config_.odom_topic);
@@ -301,6 +308,13 @@ private:
       return;
     }
 
+    if (top_reached_)
+    {
+      publishTopReached(true);
+      publishStatus("top already reached; detector output locked");
+      return;
+    }
+
     if (!msg->header.frame_id.empty() && msg->header.frame_id != config_.world_frame)
     {
       ROS_WARN_THROTTLE(2.0,
@@ -318,14 +332,14 @@ private:
       std::ostringstream ss;
       ss << "filtered points too few: " << points.size()
          << " < " << config_.min_points;
-      publishStatus(ss.str());
+      handleRejectedEstimate(ss.str(), msg->header.stamp, odomPosition(odom));
       return;
     }
 
     const LineFitResult line = fitLineRansac(points);
     if (!line.valid)
     {
-      publishStatus(line.reject_reason);
+      handleRejectedEstimate(line.reject_reason, msg->header.stamp, odomPosition(odom));
       return;
     }
 
@@ -334,7 +348,7 @@ private:
       std::ostringstream ss;
       ss << "line tilt too large: " << line.vertical_angle_deg
          << " deg > " << config_.vertical_angle_max_deg << " deg";
-      publishStatus(ss.str());
+      handleRejectedEstimate(ss.str(), msg->header.stamp, odomPosition(odom));
       return;
     }
 
@@ -453,7 +467,7 @@ private:
       return best;
     }
 
-    if (!refineLineDirection(points, best.inlier_indices, best.direction))
+    if (!refineLine(points, best.inlier_indices, best.point, best.direction))
     {
       best.reject_reason = "line PCA refinement failed";
       return best;
@@ -468,9 +482,10 @@ private:
     return best;
   }
 
-  bool refineLineDirection(const std::vector<Eigen::Vector3d>& points,
-                           const std::vector<int>& indices,
-                           Eigen::Vector3d& direction) const
+  bool refineLine(const std::vector<Eigen::Vector3d>& points,
+                  const std::vector<int>& indices,
+                  Eigen::Vector3d& point,
+                  Eigen::Vector3d& direction) const
   {
     if (indices.size() < 2)
     {
@@ -503,8 +518,74 @@ private:
     {
       direction = -direction;
     }
-    return std::isfinite(direction.x()) && std::isfinite(direction.y()) &&
+    point = centroid;
+    return std::isfinite(point.x()) && std::isfinite(point.y()) &&
+           std::isfinite(point.z()) &&
+           std::isfinite(direction.x()) && std::isfinite(direction.y()) &&
            std::isfinite(direction.z());
+  }
+
+  Eigen::Vector3d pointOnTowerAxisAtZ(double z) const
+  {
+    return Eigen::Vector3d(tower_center_.x(), tower_center_.y(), z);
+  }
+
+  Eigen::Vector3d controlPointForDrone(const Eigen::Vector3d& drone_position) const
+  {
+    return pointOnTowerAxisAtZ(drone_position.z());
+  }
+
+  Eigen::Vector2d inlierMeanXY(const std::vector<Eigen::Vector3d>& points,
+                               const std::vector<int>& indices) const
+  {
+    Eigen::Vector2d mean = Eigen::Vector2d::Zero();
+    if (indices.empty())
+    {
+      return mean;
+    }
+
+    for (const int index : indices)
+    {
+      const Eigen::Vector3d& point = points[static_cast<size_t>(index)];
+      mean.x() += point.x();
+      mean.y() += point.y();
+    }
+    mean /= static_cast<double>(indices.size());
+    return mean;
+  }
+
+  bool updateTowerCenter(const Eigen::Vector2d& candidate_center,
+                         std::string& center_action,
+                         double& center_jump)
+  {
+    if (!std::isfinite(candidate_center.x()) || !std::isfinite(candidate_center.y()))
+    {
+      center_action = "invalid_center";
+      center_jump = std::numeric_limits<double>::infinity();
+      return false;
+    }
+
+    if (!has_tower_axis_)
+    {
+      tower_center_ = candidate_center;
+      has_tower_axis_ = true;
+      center_action = "init_center";
+      center_jump = 0.0;
+      return true;
+    }
+
+    center_jump = (candidate_center - tower_center_).norm();
+    if (config_.tower_center_jump_tolerance > 0.0 &&
+        center_jump > config_.tower_center_jump_tolerance)
+    {
+      center_action = "hold_center_jump";
+      return false;
+    }
+
+    const double alpha = config_.tower_center_smoothing_alpha;
+    tower_center_ = (1.0 - alpha) * tower_center_ + alpha * candidate_center;
+    center_action = "smooth_center";
+    return true;
   }
 
   CircleFitResult fitCircleLeastSquares(const std::vector<Eigen::Vector3d>& points,
@@ -559,7 +640,6 @@ private:
                         const Eigen::Vector3d& drone_position,
                         const ros::Time& stamp)
   {
-    Eigen::Vector3d inlier_mean = Eigen::Vector3d::Zero();
     double z_min = std::numeric_limits<double>::max();
     double z_max = std::numeric_limits<double>::lowest();
     pcl::PointCloud<pcl::PointXYZI>::Ptr inlier_cloud(new pcl::PointCloud<pcl::PointXYZI>);
@@ -568,7 +648,6 @@ private:
     for (const int index : line.inlier_indices)
     {
       const Eigen::Vector3d& point = points[static_cast<size_t>(index)];
-      inlier_mean += point;
       z_min = std::min(z_min, point.z());
       z_max = std::max(z_max, point.z());
 
@@ -579,47 +658,38 @@ private:
       p.intensity = 100.0f;
       inlier_cloud->push_back(p);
     }
-    inlier_mean /= static_cast<double>(line.inlier_indices.size());
     inlier_cloud->width = static_cast<std::uint32_t>(inlier_cloud->size());
     inlier_cloud->height = 1;
     inlier_cloud->is_dense = false;
 
-    const double new_x = inlier_mean.x();
-    const double new_y = inlier_mean.y();
-    double lateral_jump = 0.0;
-    std::string state_action = "init";
+    const bool was_initialized = has_tower_axis_;
+    const double accepted_ref_z_min = was_initialized ? std::min(ref_z_min_, z_min) : z_min;
+    const double accepted_ref_z_max = was_initialized ? std::max(ref_z_max_, z_max) : z_max;
+    const std::string state_action = was_initialized ? "accepted_segment" : "init_segment";
 
-    if (!has_ref_line_)
+    const Eigen::Vector2d inlier_center = inlierMeanXY(points, line.inlier_indices);
+    double inlier_center_distance = 0.0;
+    if (has_tower_axis_)
     {
-      ref_x_ = new_x;
-      ref_y_ = new_y;
-      ref_z_min_ = z_min;
-      ref_z_max_ = z_max;
-      has_ref_line_ = true;
-    }
-    else
-    {
-      lateral_jump = std::hypot(new_x - ref_x_, new_y - ref_y_);
-      if (lateral_jump <= config_.xy_tolerance)
+      inlier_center_distance = (inlier_center - tower_center_).norm();
+      if (config_.tower_inlier_center_tolerance > 0.0 &&
+          inlier_center_distance > config_.tower_inlier_center_tolerance)
       {
-        ref_x_ = (1.0 - config_.xy_smoothing_alpha) * ref_x_ +
-                 config_.xy_smoothing_alpha * new_x;
-        ref_y_ = (1.0 - config_.xy_smoothing_alpha) * ref_y_ +
-                 config_.xy_smoothing_alpha * new_y;
-        ref_z_min_ = std::min(ref_z_min_, z_min);
-        ref_z_max_ = std::max(ref_z_max_, z_max);
-        state_action = "track";
-      }
-      else
-      {
-        ref_x_ = new_x;
-        ref_y_ = new_y;
-        ref_z_min_ = z_min;
-        ref_z_max_ = z_max;
-        state_action = "new_axis";
+        std::ostringstream ss;
+        ss << "inlier center too far from tower axis: "
+           << inlier_center_distance << " m > "
+           << config_.tower_inlier_center_tolerance << " m"
+           << ", inlier_center=(" << inlier_center.x() << ","
+           << inlier_center.y() << ")"
+           << ", tower_center=(" << tower_center_.x() << ","
+           << tower_center_.y() << ")";
+        handleRejectedEstimate(ss.str(), stamp, drone_position);
+        return;
       }
     }
 
+    Eigen::Vector2d center_candidate = inlier_center;
+    std::string center_source = "inlier_mean";
     if (!has_radius_ || !config_.estimate_diameter_once)
     {
       const CircleFitResult circle = fitCircleLeastSquares(points, line.inlier_indices);
@@ -630,6 +700,8 @@ private:
         diameter_ = radius_ * 2.0;
         has_radius_ = true;
         publishDiameter();
+        center_candidate = circle.center;
+        center_source = "circle_fit";
       }
       else
       {
@@ -638,11 +710,39 @@ private:
                           circle.reject_reason.c_str());
       }
     }
+    else
+    {
+      center_candidate = circle_center_;
+      center_source = "locked_circle_fit";
+    }
 
-    const Eigen::Vector3d control_point(ref_x_, ref_y_, drone_position.z());
+    std::string center_action;
+    double center_jump = 0.0;
+    if (!updateTowerCenter(center_candidate, center_action, center_jump))
+    {
+      std::ostringstream ss;
+      ss << "tower center rejected: action=" << center_action
+         << ", center_jump=" << center_jump
+         << ", center_candidate=(" << center_candidate.x() << ","
+         << center_candidate.y() << ")"
+         << ", tower_center=(" << tower_center_.x() << ","
+         << tower_center_.y() << ")";
+      handleRejectedEstimate(ss.str(), stamp, drone_position);
+      return;
+    }
+
+    consecutive_rejects_ = 0;
+    ref_z_min_ = accepted_ref_z_min;
+    ref_z_max_ = accepted_ref_z_max;
+
+    const Eigen::Vector3d control_point = controlPointForDrone(drone_position);
+    ref_x_ = tower_center_.x();
+    ref_y_ = tower_center_.y();
+    last_control_point_ = control_point;
+    has_last_control_point_ = true;
     recordControlPoint(control_point);
     publishParams(control_point);
-    publishEstimate(line, control_point, inlier_cloud, stamp);
+    publishEstimate(control_point, inlier_cloud, stamp);
 
     std::ostringstream ss;
     ss << "accepted " << state_action
@@ -650,18 +750,116 @@ private:
        << ", line_inliers=" << line.inliers
        << ", inlier_ratio=" << line.inlier_ratio
        << ", vertical_angle_deg=" << line.vertical_angle_deg
-       << ", measured_xy=(" << new_x << "," << new_y << ")"
-       << ", ref_xy=(" << ref_x_ << "," << ref_y_ << ")"
+       << ", raw_line_point=(" << line.point.x() << ","
+       << line.point.y() << "," << line.point.z() << ")"
+       << ", raw_line_direction=(" << line.direction.x() << ","
+       << line.direction.y() << "," << line.direction.z() << ")"
+       << ", center_source=" << center_source
+       << ", center_action=" << center_action
+       << ", center_jump=" << center_jump
+       << ", inlier_center=(" << inlier_center.x() << ","
+       << inlier_center.y() << ")"
+       << ", inlier_center_distance=" << inlier_center_distance
+       << ", tower_center=(" << tower_center_.x() << ","
+       << tower_center_.y() << ")"
        << ", z=[" << ref_z_min_ << "," << ref_z_max_ << "]"
        << ", control_point=(" << control_point.x() << ","
-       << control_point.y() << "," << control_point.z() << ")";
+       << control_point.y() << "," << control_point.z() << ")"
+       << ", projection_distance=" << (control_point - drone_position).norm();
     if (has_radius_)
     {
       ss << ", diameter=" << diameter_;
     }
-    if (state_action != "init")
+    publishStatus(ss.str());
+  }
+
+  Eigen::Vector3d topPointEstimate() const
+  {
+    if (!has_tower_axis_)
     {
-      ss << ", lateral_jump=" << lateral_jump;
+      return Eigen::Vector3d(ref_x_, ref_y_, ref_z_max_);
+    }
+
+    double top_z = ref_z_max_;
+    if (has_last_control_point_)
+    {
+      top_z = std::max(top_z, last_control_point_.z());
+    }
+    return pointOnTowerAxisAtZ(top_z);
+  }
+
+  bool topReachGateSatisfied() const
+  {
+    if (!has_tower_axis_ || !has_last_control_point_ || control_points_.empty())
+    {
+      return false;
+    }
+    if (static_cast<int>(control_points_.size()) < config_.top_min_control_points)
+    {
+      return false;
+    }
+    const double height_gain = topPointEstimate().z() - control_points_.front().z();
+    return height_gain >= config_.top_min_height_gain;
+  }
+
+  void handleRejectedEstimate(const std::string& reason,
+                              const ros::Time& stamp,
+                              const Eigen::Vector3d& drone_position)
+  {
+    const bool top_gate_satisfied = topReachGateSatisfied();
+    if (top_gate_satisfied)
+    {
+      ++consecutive_rejects_;
+    }
+    else
+    {
+      consecutive_rejects_ = 0;
+    }
+
+    if (consecutive_rejects_ >= config_.top_reject_count_threshold)
+    {
+      top_reached_ = true;
+      publishTopPoint(stamp);
+    }
+
+    publishTopReached(top_reached_);
+
+    if (has_tower_axis_ && !top_reached_ && !top_gate_satisfied)
+    {
+      const Eigen::Vector3d control_point = controlPointForDrone(drone_position);
+      ref_x_ = tower_center_.x();
+      ref_y_ = tower_center_.y();
+      last_control_point_ = control_point;
+      has_last_control_point_ = true;
+      recordControlPoint(control_point);
+      publishParams(control_point);
+      publishEstimate(control_point, pcl::PointCloud<pcl::PointXYZI>::Ptr(), stamp);
+
+      std::ostringstream fallback_ss;
+      fallback_ss << reason
+                  << ", using_stable_axis=true"
+                  << ", consecutive_rejects=" << consecutive_rejects_
+                  << "/" << config_.top_reject_count_threshold
+                  << ", control_point=(" << control_point.x() << ","
+                  << control_point.y() << "," << control_point.z() << ")"
+                  << ", tower_center=(" << tower_center_.x() << ","
+                  << tower_center_.y() << ")"
+                  << ", direction=(0,0,1)";
+      publishStatus(fallback_ss.str());
+      return;
+    }
+
+    std::ostringstream ss;
+    ss << reason
+       << ", consecutive_rejects=" << consecutive_rejects_
+       << "/" << config_.top_reject_count_threshold
+       << ", top_gate_satisfied=" << (top_gate_satisfied ? "true" : "false")
+       << ", top_reached=" << (top_reached_ ? "true" : "false");
+    if (top_reached_)
+    {
+      const Eigen::Vector3d top_point = topPointEstimate();
+      ss << ", top_point=(" << top_point.x() << ","
+         << top_point.y() << "," << top_point.z() << ")";
     }
     publishStatus(ss.str());
   }
@@ -684,16 +882,14 @@ private:
     }
   }
 
-  void publishEstimate(const LineFitResult& line,
-                       const Eigen::Vector3d& control_point,
+  void publishEstimate(const Eigen::Vector3d& control_point,
                        const pcl::PointCloud<pcl::PointXYZI>::Ptr& inlier_cloud,
                        const ros::Time& stamp)
   {
     publishControlPoint(control_point, stamp);
-    publishAxisDirection(stamp);
     publishPath(control_point, stamp);
 
-    if (config_.publish_inlier_cloud)
+    if (config_.publish_inlier_cloud && inlier_cloud)
     {
       sensor_msgs::PointCloud2 msg;
       pcl::toROSMsg(*inlier_cloud, msg);
@@ -704,7 +900,7 @@ private:
 
     if (config_.publish_markers)
     {
-      publishMarkers(line, control_point, stamp);
+      publishMarkers(control_point, stamp);
     }
   }
 
@@ -715,21 +911,28 @@ private:
     point_msg.header.stamp = stamp;
     point_msg.point = toPointMsg(control_point);
     control_point_pub_.publish(point_msg);
-
-    geometry_msgs::PoseStamped pose_msg;
-    pose_msg.header = point_msg.header;
-    pose_msg.pose.position = point_msg.point;
-    pose_msg.pose.orientation.w = 1.0;
-    control_pose_pub_.publish(pose_msg);
   }
 
-  void publishAxisDirection(const ros::Time& stamp)
+  void publishTopReached(bool reached) const
   {
-    geometry_msgs::Vector3Stamped msg;
-    msg.header.frame_id = config_.world_frame;
-    msg.header.stamp = stamp;
-    msg.vector.z = 1.0;
-    axis_direction_pub_.publish(msg);
+    std_msgs::Bool msg;
+    msg.data = reached;
+    top_reached_pub_.publish(msg);
+    publishTopParamsToNamespace(config_.param_namespace, reached);
+  }
+
+  void publishTopPoint(const ros::Time& stamp) const
+  {
+    if (!has_last_control_point_)
+    {
+      return;
+    }
+
+    geometry_msgs::PointStamped point_msg;
+    point_msg.header.frame_id = config_.world_frame;
+    point_msg.header.stamp = stamp;
+    point_msg.point = toPointMsg(topPointEstimate());
+    top_point_pub_.publish(point_msg);
   }
 
   void publishPath(const Eigen::Vector3d& control_point, const ros::Time& stamp)
@@ -770,27 +973,27 @@ private:
     return marker;
   }
 
-  void publishMarkers(const LineFitResult& line,
-                      const Eigen::Vector3d& control_point,
-                      const ros::Time& stamp)
+  void publishMarkers(const Eigen::Vector3d& control_point, const ros::Time& stamp)
   {
-    (void)line;
     visualization_msgs::MarkerArray array;
+    const Eigen::Vector3d axis_start = pointOnTowerAxisAtZ(ref_z_min_);
+    const Eigen::Vector3d axis_end = pointOnTowerAxisAtZ(ref_z_max_);
 
     visualization_msgs::Marker axis =
         makeMarker("tower_axis", 0, visualization_msgs::Marker::LINE_STRIP, stamp);
     axis.scale.x = 0.08;
     axis.color = color(0.0, 1.0, 0.2, 1.0);
-    axis.points.push_back(toPointMsg(Eigen::Vector3d(ref_x_, ref_y_, ref_z_min_)));
-    axis.points.push_back(toPointMsg(Eigen::Vector3d(ref_x_, ref_y_, ref_z_max_)));
+    axis.points.push_back(toPointMsg(axis_start));
+    axis.points.push_back(toPointMsg(axis_end));
     array.markers.push_back(axis);
 
     visualization_msgs::Marker cylinder =
         makeMarker("tower_axis", 1, visualization_msgs::Marker::CYLINDER, stamp);
-    const double height = std::max(0.5, ref_z_max_ - ref_z_min_);
+    const Eigen::Vector3d axis_vector = axis_end - axis_start;
+    const double height = std::max(0.5, axis_vector.norm());
     const double cylinder_diameter = has_radius_ ? diameter_ : config_.marker_cylinder_diameter;
-    cylinder.pose.position = toPointMsg(
-        Eigen::Vector3d(ref_x_, ref_y_, 0.5 * (ref_z_min_ + ref_z_max_)));
+    cylinder.pose.position = toPointMsg(0.5 * (axis_start + axis_end));
+    cylinder.pose.orientation.w = 1.0;
     cylinder.scale.x = cylinder_diameter;
     cylinder.scale.y = cylinder_diameter;
     cylinder.scale.z = height;
@@ -808,7 +1011,7 @@ private:
 
     visualization_msgs::Marker lower =
         makeMarker("tower_endpoints", 0, visualization_msgs::Marker::SPHERE, stamp);
-    lower.pose.position = toPointMsg(Eigen::Vector3d(ref_x_, ref_y_, ref_z_min_));
+    lower.pose.position = toPointMsg(axis_start);
     lower.scale.x = 0.25;
     lower.scale.y = 0.25;
     lower.scale.z = 0.25;
@@ -817,7 +1020,7 @@ private:
 
     visualization_msgs::Marker upper =
         makeMarker("tower_endpoints", 1, visualization_msgs::Marker::SPHERE, stamp);
-    upper.pose.position = toPointMsg(Eigen::Vector3d(ref_x_, ref_y_, ref_z_max_));
+    upper.pose.position = toPointMsg(axis_end);
     upper.scale.x = 0.25;
     upper.scale.y = 0.25;
     upper.scale.z = 0.25;
@@ -886,16 +1089,11 @@ private:
     std_msgs::Float64 diameter_msg;
     diameter_msg.data = diameter_;
     diameter_pub_.publish(diameter_msg);
-
-    std_msgs::Float64 radius_msg;
-    radius_msg.data = radius_;
-    radius_pub_.publish(radius_msg);
   }
 
   void publishParams(const Eigen::Vector3d& control_point) const
   {
     publishParamsToNamespace(config_.param_namespace, control_point);
-    publishParamsToNamespace(config_.legacy_param_namespace, control_point);
   }
 
   void publishParamsToNamespace(const std::string& ns,
@@ -910,6 +1108,9 @@ private:
     ros::param::set(ns + "/ref_y", ref_y_);
     ros::param::set(ns + "/z_min", ref_z_min_);
     ros::param::set(ns + "/z_max", ref_z_max_);
+    ros::param::set(ns + "/line_x", tower_center_.x());
+    ros::param::set(ns + "/line_y", tower_center_.y());
+    ros::param::set(ns + "/line_z", ref_z_min_);
     ros::param::set(ns + "/control_x", control_point.x());
     ros::param::set(ns + "/control_y", control_point.y());
     ros::param::set(ns + "/control_z", control_point.z());
@@ -920,6 +1121,24 @@ private:
       ros::param::set(ns + "/radius", radius_);
       ros::param::set(ns + "/circle_cx", circle_center_.x());
       ros::param::set(ns + "/circle_cy", circle_center_.y());
+    }
+  }
+
+  void publishTopParamsToNamespace(const std::string& ns, bool reached) const
+  {
+    if (ns.empty())
+    {
+      return;
+    }
+
+    ros::param::set(ns + "/top_reached", reached);
+    ros::param::set(ns + "/top_reject_count", consecutive_rejects_);
+    if (has_last_control_point_)
+    {
+      const Eigen::Vector3d top_point = topPointEstimate();
+      ros::param::set(ns + "/top_x", top_point.x());
+      ros::param::set(ns + "/top_y", top_point.y());
+      ros::param::set(ns + "/top_z", top_point.z());
     }
   }
 
@@ -943,13 +1162,12 @@ private:
   ros::Subscriber odom_sub_;
   ros::Publisher status_pub_;
   ros::Publisher control_point_pub_;
-  ros::Publisher control_pose_pub_;
-  ros::Publisher axis_direction_pub_;
   ros::Publisher marker_pub_;
   ros::Publisher inlier_cloud_pub_;
   ros::Publisher path_pub_;
   ros::Publisher diameter_pub_;
-  ros::Publisher radius_pub_;
+  ros::Publisher top_reached_pub_;
+  ros::Publisher top_point_pub_;
 
   mutable std::mutex odom_mutex_;
   nav_msgs::Odometry latest_odom_;
@@ -957,11 +1175,16 @@ private:
   ros::Time last_update_time_;
   std::mt19937 rng_;
 
-  bool has_ref_line_ = false;
+  bool has_tower_axis_ = false;
+  Eigen::Vector2d tower_center_ = Eigen::Vector2d::Zero();
   double ref_x_ = 0.0;
   double ref_y_ = 0.0;
   double ref_z_min_ = 0.0;
   double ref_z_max_ = 0.0;
+  bool has_last_control_point_ = false;
+  Eigen::Vector3d last_control_point_ = Eigen::Vector3d::Zero();
+  int consecutive_rejects_ = 0;
+  bool top_reached_ = false;
 
   bool has_radius_ = false;
   double radius_ = 0.0;

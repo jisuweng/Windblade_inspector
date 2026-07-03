@@ -38,12 +38,6 @@ WTBMappingNode::WTBMappingNode()
 {
   pipeline_.configure(config_);
 
-  if (config_.input.cloud_type != "livox_custom")
-  {
-    ROS_WARN_STREAM("[WTBMapping] input/cloud_type is '" << config_.input.cloud_type
-                    << "', but this node expects livox_custom.");
-  }
-
   initializeRos();
 }
 
@@ -228,7 +222,12 @@ void WTBMappingNode::updateAndPublishPath(const nav_msgs::Odometry& odom)
     {
       uav_path_.poses.push_back(pose);
     }
-    else if (poseDistance(uav_path_.poses.back().pose, pose.pose) >= config_.path.min_distance)
+    else if (uav_path_.poses.size() == 1)
+    {
+      uav_path_.poses.push_back(pose);
+    }
+    else if (poseDistance(uav_path_.poses[uav_path_.poses.size() - 2].pose, pose.pose) >=
+             config_.path.min_distance)
     {
       uav_path_.poses.push_back(pose);
     }

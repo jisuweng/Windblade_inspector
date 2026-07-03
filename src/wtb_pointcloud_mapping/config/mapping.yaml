@@ -3,7 +3,6 @@ input:
   # This topic is published by livox_to_pointcloud2 after FOV/range cropping.
   cloud_topic: "/livox/lidar_filtered"
   odom_topic: &local_odom "/wtb/odom"
-  cloud_type: "livox_custom"
   use_tf: false
   world_frame: "map"
   body_frame: "iris_0/base_link"
@@ -50,7 +49,7 @@ path:
   enable: true
   topic: "/wtb/uav_path"
   min_distance: 0.05
-  max_points: 10000
+  max_points: 0
 
 debug:
   print_timing: true
@@ -62,29 +61,36 @@ tower_detector:
   world_frame: "map"
   status_topic: "/wtb/tower_detector/status"
   control_point_topic: "/wtb/tower_detector/control_point"
-  control_pose_topic: "/wtb/tower_detector/control_pose"
-  axis_direction_topic: "/wtb/tower_detector/axis_direction"
   markers_topic: "/wtb/tower_detector/markers"
   inlier_cloud_topic: "/wtb/tower_detector/inlier_cloud"
   path_topic: "/wtb/tower_detector/path"
   diameter_topic: "/wtb/tower_detector/diameter"
-  radius_topic: "/wtb/tower_detector/radius"
+  top_reached_topic: "/wtb/tower_detector/top_reached"
+  top_point_topic: "/wtb/tower_detector/top_point"
   param_namespace: "/wtb/tower_detector"
-  legacy_param_namespace: "/tower"
   update_rate: 2.0
   distance_threshold: 0.8
   num_iterations: 80
-  vertical_angle_max_deg: 15.0
+  # Max accepted tilt from world Z for a candidate tower line. Tune here; relaunch, no rebuild.
+  vertical_angle_max_deg: 5.0
   min_inlier_ratio: 0.05
   min_line_inliers: 30
   min_points: 30
   max_sample_points: 3000
-  xy_tolerance: 1.5
-  xy_smoothing_alpha: 0.6
+  top_reject_count_threshold: 3
+  top_min_control_points: 3
+  top_min_height_gain: 10.0
   radius_min: 0.1
   radius_max: 10.0
   marker_cylinder_diameter: 0.6
   control_point_min_spacing: 1.5
+  # Stable tower center filter. RANSAC only validates vertical tower segments;
+  # control points are generated on this vertical center axis.
+  tower_center_smoothing_alpha: 0.15
+  tower_center_jump_tolerance: 1.5
+  # Reject a fitted segment when its inlier XY mean is too far from the locked tower axis.
+  # This prevents upper blades/nacelle fragments from reusing the old tower center.
+  tower_inlier_center_tolerance: 2.0
   max_path_points: 5000
   estimate_diameter_once: true
   publish_markers: true

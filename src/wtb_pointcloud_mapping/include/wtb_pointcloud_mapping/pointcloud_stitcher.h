@@ -30,8 +30,6 @@ public:
 
   std::size_t globalCloudSize() const;
 
-  void clearGlobalCloud();
-
 private:
   void downsampleGlobalCloud();
 

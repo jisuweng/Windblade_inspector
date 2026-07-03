@@ -4,7 +4,7 @@ import argparse
 import math
 
 import rospy
-from geometry_msgs.msg import PointStamped, Twist, Vector3Stamped
+from geometry_msgs.msg import PointStamped, Twist
 from nav_msgs.msg import Odometry
 
 
@@ -19,7 +19,6 @@ def parse_args():
     parser.add_argument("--vehicle", default="iris_0")
     parser.add_argument("--odom-topic", default="/wtb/odom")
     parser.add_argument("--control-point-topic", default="/wtb/tower_detector/control_point")
-    parser.add_argument("--axis-topic", default="/wtb/tower_detector/axis_direction")
     parser.add_argument("--vel-topic", default=None)
     parser.add_argument("--frame", choices=["auto", "enu", "flu"], default="auto")
 
@@ -35,9 +34,27 @@ def parse_args():
     parser.add_argument(
         "--surface-distance",
         type=float,
-        default=10.0,
+        default=15.0,
         help="Reference horizontal distance from drone to tower surface/control point, in meters.",
     )
+    parser.add_argument(
+        "--distance-axis",
+        choices=["y", "x", "xy"],
+        default="y",
+        help=(
+            "Axis used for tower distance regulation. Use y for the current "
+            "spawn layout where the tower is offset along map Y; xy enables "
+            "full radial control."
+        ),
+    )
+    parser.add_argument(
+        "--disable-x-hold",
+        action="store_true",
+        help="Disable ENU X position hold. By default X is held while Y regulates tower distance.",
+    )
+    parser.add_argument("--x-hold-kp", type=float, default=0.25)
+    parser.add_argument("--x-hold-deadband", type=float, default=0.05)
+    parser.add_argument("--max-x-hold-speed", type=float, default=0.25)
 
     parser.add_argument("--kp", type=float, default=0.35)
     parser.add_argument("--ki", type=float, default=0.0)
@@ -55,9 +72,21 @@ def parse_args():
     parser.add_argument("--duration", type=float, default=0.0)
     parser.add_argument("--stale-timeout", type=float, default=1.0)
     parser.add_argument(
+        "--max-control-point-losses",
+        type=int,
+        default=12,
+        help=(
+            "Stop after this many consecutive control-point stale windows. "
+            "Each window is stale-timeout seconds."
+        ),
+    )
+    parser.add_argument(
         "--allow-stale-control-point",
         action="store_true",
-        help="Keep using the last tower control point when the detector temporarily stops publishing.",
+        help=(
+            "Deprecated compatibility flag. Control-point loss now enters "
+            "vertical-only climb instead of reusing stale tower XY."
+        ),
     )
     parser.add_argument("--subscriber-timeout", type=float, default=5.0)
     parser.add_argument("--dry-run", action="store_true")
@@ -76,6 +105,13 @@ def normalize_xy(x, y):
     return x / norm, y / norm, norm
 
 
+def signed_axis_unit(delta):
+    distance = abs(delta)
+    if distance < 1e-6:
+        return None, 0.0
+    return (1.0 if delta > 0.0 else -1.0), distance
+
+
 def limit_xy(vx, vy, limit):
     speed = math.hypot(vx, vy)
     if speed > limit > 0.0:
@@ -90,6 +126,12 @@ def limit_xyz(vx, vy, vz, limit):
         scale = limit / speed
         return vx * scale, vy * scale, vz * scale
     return vx, vy, vz
+
+
+def zero_small(value, epsilon=1e-6):
+    if abs(value) < epsilon:
+        return 0.0
+    return value
 
 
 def yaw_from_quaternion(q):
@@ -140,8 +182,10 @@ class TowerVelocityClimb:
         self.odom_time = rospy.Time(0)
         self.control_point = None
         self.control_point_time = rospy.Time(0)
-        self.axis = (0.0, 0.0, 1.0)
-        self.axis_time = rospy.Time(0)
+        self.control_loss_active = False
+        self.x_ref = None
+        self.last_x_hold_error = 0.0
+        self.last_x_hold_velocity = 0.0
 
         self.pid = PID(args.kp, args.ki, args.kd, args.integral_limit)
         self.last_update = None
@@ -150,8 +194,12 @@ class TowerVelocityClimb:
         self.control_point_sub = rospy.Subscriber(
             args.control_point_topic, PointStamped, self.control_point_cb, queue_size=1
         )
-        self.axis_sub = rospy.Subscriber(args.axis_topic, Vector3Stamped, self.axis_cb, queue_size=1)
         self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
+        if args.allow_stale_control_point:
+            rospy.logwarn(
+                "--allow-stale-control-point is deprecated; stale control points "
+                "will use vertical-only climb and then stop after repeated losses."
+            )
 
     @staticmethod
     def resolve_frame(frame_arg, vel_topic):
@@ -168,19 +216,6 @@ class TowerVelocityClimb:
     def control_point_cb(self, msg):
         self.control_point = msg
         self.control_point_time = rospy.Time.now()
-
-    def axis_cb(self, msg):
-        ax = msg.vector.x
-        ay = msg.vector.y
-        az = msg.vector.z
-        norm = math.sqrt(ax * ax + ay * ay + az * az)
-        if norm < 1e-6:
-            return
-        ax, ay, az = ax / norm, ay / norm, az / norm
-        if az < 0.0:
-            ax, ay, az = -ax, -ay, -az
-        self.axis = (ax, ay, az)
-        self.axis_time = rospy.Time.now()
 
     def wait_for_inputs(self):
         rospy.loginfo("Waiting for odom: %s", self.args.odom_topic)
@@ -210,33 +245,23 @@ class TowerVelocityClimb:
     def reference_distance(self):
         return self.args.surface_distance
 
-    def inputs_are_fresh(self, now):
+    def odom_is_fresh(self, now):
         odom_age = (now - self.odom_time).to_sec()
-        cp_age = (now - self.control_point_time).to_sec()
         if odom_age > self.args.stale_timeout:
             rospy.logwarn_throttle(
                 1.0,
-                "Input stale: odom %.2fs, control_point %.2fs; sending zero velocity",
+                "Input stale: odom %.2fs; sending zero velocity",
                 odom_age,
-                cp_age,
-            )
-            return False
-        if cp_age > self.args.stale_timeout:
-            if self.args.allow_stale_control_point:
-                rospy.logwarn_throttle(
-                    1.0,
-                    "Control point stale %.2fs; reusing last tower XY",
-                    cp_age,
-                )
-                return True
-            rospy.logwarn_throttle(
-                1.0,
-                "Input stale: odom %.2fs, control_point %.2fs; sending zero velocity",
-                odom_age,
-                cp_age,
             )
             return False
         return True
+
+    def control_point_loss_count(self, now):
+        timeout = max(abs(self.args.stale_timeout), 1e-3)
+        cp_age = (now - self.control_point_time).to_sec()
+        if cp_age <= timeout:
+            return 0, cp_age
+        return int(math.floor(cp_age / timeout)), cp_age
 
     def zero_twist(self):
         return Twist()
@@ -246,14 +271,82 @@ class TowerVelocityClimb:
             return
         self.vel_pub.publish(twist)
 
+    def reset_distance_controller(self):
+        self.pid.integral = 0.0
+        self.pid.prev_error = None
+        self.last_update = None
+
+    def ensure_x_reference(self, px):
+        if self.x_ref is None:
+            self.x_ref = px
+            rospy.loginfo("X hold reference initialized: x_ref=%.3f", self.x_ref)
+
+    def x_hold_velocity(self, px):
+        self.last_x_hold_error = 0.0
+        self.last_x_hold_velocity = 0.0
+        if self.args.disable_x_hold or self.args.distance_axis != "y":
+            return 0.0
+
+        self.ensure_x_reference(px)
+        error = self.x_ref - px
+        self.last_x_hold_error = error
+        if abs(error) <= abs(self.args.x_hold_deadband):
+            return 0.0
+
+        speed = self.args.x_hold_kp * error
+        speed = clamp(speed, -abs(self.args.max_x_hold_speed), abs(self.args.max_x_hold_speed))
+        self.last_x_hold_velocity = speed
+        return speed
+
+    def output_xy_velocity(self, v_x, v_y, pose):
+        if self.frame == "flu":
+            yaw = yaw_from_quaternion(pose.orientation)
+            cos_yaw = math.cos(yaw)
+            sin_yaw = math.sin(yaw)
+            return cos_yaw * v_x + sin_yaw * v_y, -sin_yaw * v_x + cos_yaw * v_y
+        return v_x, v_y
+
+    def tower_direction_and_distance(self, px, py, cp):
+        if self.args.distance_axis == "xy":
+            return normalize_xy(cp.x - px, cp.y - py)
+
+        if self.args.distance_axis == "x":
+            unit, distance = signed_axis_unit(cp.x - px)
+            if unit is None:
+                return None, None, 0.0
+            return unit, 0.0, distance
+
+        unit, distance = signed_axis_unit(cp.y - py)
+        if unit is None:
+            return None, None, 0.0
+        return 0.0, unit, distance
+
+    def make_vertical_only_command(self):
+        pose = self.odom.pose.pose if self.odom is not None else None
+        v_x = self.x_hold_velocity(pose.position.x) if pose is not None else 0.0
+        v_y = 0.0
+
+        vz_limit = abs(self.args.max_vertical_speed)
+        ascend_speed = clamp(abs(self.args.ascend_speed), 0.0, vz_limit)
+        if self.args.max_total_speed > 0.0:
+            ascend_speed = min(ascend_speed, abs(self.args.max_total_speed))
+            v_x, v_y, ascend_speed = limit_xyz(v_x, v_y, ascend_speed, self.args.max_total_speed)
+
+        out_x, out_y = self.output_xy_velocity(v_x, v_y, pose) if pose is not None else (v_x, v_y)
+
+        twist = Twist()
+        twist.linear.x = zero_small(out_x)
+        twist.linear.y = zero_small(out_y)
+        twist.linear.z = ascend_speed
+        return twist
+
     def make_command(self, now):
         pose = self.odom.pose.pose
         px = pose.position.x
         py = pose.position.y
-        pz = pose.position.z
         cp = self.control_point.point
 
-        ut_x, ut_y, distance = normalize_xy(cp.x - px, cp.y - py)
+        ut_x, ut_y, distance = self.tower_direction_and_distance(px, py, cp)
         if ut_x is None:
             rospy.logwarn_throttle(1.0, "Drone is too close to tower control point projection")
             return self.zero_twist(), 0.0, 0.0, 0.0
@@ -278,14 +371,20 @@ class TowerVelocityClimb:
         vh_x = pid_output * (-ut_x)
         vh_y = pid_output * (-ut_y)
         vh_x, vh_y = limit_xy(vh_x, vh_y, self.args.max_horizontal_speed)
+        vh_x += self.x_hold_velocity(px)
+        vh_x, vh_y = limit_xy(vh_x, vh_y, self.args.max_horizontal_speed)
+        vh_x = zero_small(vh_x)
+        vh_y = zero_small(vh_y)
 
-        ax, ay, az = self.axis
         vz_limit = abs(self.args.max_vertical_speed)
         ascend_speed = clamp(abs(self.args.ascend_speed), 0.0, vz_limit)
-        v_x = vh_x + ascend_speed * ax
-        v_y = vh_y + ascend_speed * ay
-        v_z = 0.0 if too_close else ascend_speed * az
+        v_x = vh_x
+        v_y = vh_y
+        v_z = 0.0 if too_close else ascend_speed
         v_x, v_y, v_z = limit_xyz(v_x, v_y, v_z, self.args.max_total_speed)
+        v_x = zero_small(v_x)
+        v_y = zero_small(v_y)
+        v_z = zero_small(v_z)
 
         yaw_rate = 0.0
         if not self.args.no_yaw_control:
@@ -298,15 +397,10 @@ class TowerVelocityClimb:
                 abs(self.args.max_yaw_rate),
             )
 
-        if self.frame == "flu":
-            yaw = yaw_from_quaternion(pose.orientation)
-            cos_yaw = math.cos(yaw)
-            sin_yaw = math.sin(yaw)
-            body_x = cos_yaw * v_x + sin_yaw * v_y
-            body_y = -sin_yaw * v_x + cos_yaw * v_y
-            out_x, out_y = body_x, body_y
-        else:
-            out_x, out_y = v_x, v_y
+        out_x, out_y = self.output_xy_velocity(v_x, v_y, pose)
+        out_x = zero_small(out_x)
+        out_y = zero_small(out_y)
+        yaw_rate = zero_small(yaw_rate)
 
         twist = Twist()
         twist.linear.x = out_x
@@ -324,8 +418,16 @@ class TowerVelocityClimb:
             rospy.sleep(0.03)
 
     def run(self):
-        rospy.loginfo("Tower velocity climb output: %s (%s frame)", self.vel_topic, self.frame)
+        rospy.loginfo(
+            "Tower velocity climb output: %s (%s frame, distance_axis=%s, x_hold=%s)",
+            self.vel_topic,
+            self.frame,
+            self.args.distance_axis,
+            "off" if self.args.disable_x_hold else "on",
+        )
         self.wait_for_inputs()
+        if self.odom is not None:
+            self.ensure_x_reference(self.odom.pose.pose.position.x)
         self.wait_for_subscriber()
 
         start = rospy.Time.now()
@@ -342,17 +444,60 @@ class TowerVelocityClimb:
                                       self.args.target_height)
                         break
 
-                if not self.inputs_are_fresh(now):
+                if not self.odom_is_fresh(now):
                     self.publish_twist(self.zero_twist())
                     self.rate.sleep()
                     continue
+
+                loss_count, cp_age = self.control_point_loss_count(now)
+                if loss_count > 0:
+                    max_losses = max(1, self.args.max_control_point_losses)
+                    if loss_count >= max_losses:
+                        rospy.loginfo(
+                            "Control point stale %.2fs (%d/%d losses); stopping climb",
+                            cp_age,
+                            loss_count,
+                            max_losses,
+                        )
+                        break
+
+                    if not self.control_loss_active:
+                        rospy.logwarn(
+                            "Control point stale %.2fs; entering vertical-only climb "
+                            "without tower-direction or yaw control",
+                            cp_age,
+                        )
+                    self.control_loss_active = True
+                    self.reset_distance_controller()
+
+                    twist = self.make_vertical_only_command()
+                    self.publish_twist(twist)
+                    rospy.loginfo_throttle(
+                        0.5,
+                        "tower vel %s: control_point_lost=%d/%d vx=%.2f vy=%.2f vz=%.2f yaw_rate=0.00 x_err=%.2f",
+                        self.frame,
+                        loss_count,
+                        max_losses,
+                        twist.linear.x,
+                        twist.linear.y,
+                        twist.linear.z,
+                        self.last_x_hold_error,
+                    )
+                    self.rate.sleep()
+                    continue
+
+                if self.control_loss_active:
+                    rospy.loginfo("Control point recovered; resuming radial distance control")
+                    self.control_loss_active = False
+                    self.reset_distance_controller()
 
                 twist, distance, ref_distance, error = self.make_command(now)
                 self.publish_twist(twist)
                 rospy.loginfo_throttle(
                     0.5,
-                    "tower vel %s: vx=%.2f vy=%.2f vz=%.2f yaw_rate=%.2f surface_dist=%.2f surface_ref=%.2f err=%.2f",
+                    "tower vel %s axis=%s: vx=%.2f vy=%.2f vz=%.2f yaw_rate=%.2f surface_dist=%.2f surface_ref=%.2f err=%.2f x_err=%.2f x_hold_v=%.2f",
                     self.frame,
+                    self.args.distance_axis,
                     twist.linear.x,
                     twist.linear.y,
                     twist.linear.z,
@@ -360,6 +505,8 @@ class TowerVelocityClimb:
                     distance,
                     ref_distance,
                     error,
+                    self.last_x_hold_error,
+                    self.last_x_hold_velocity,
                 )
                 self.rate.sleep()
         finally:

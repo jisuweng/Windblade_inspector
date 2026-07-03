@@ -2,6 +2,8 @@ import csv
 import math
 import os
 import queue
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -9,6 +11,58 @@ import threading
 import time
 import tkinter as tk
 from tkinter import messagebox
+
+
+# ================= HiDPI 自适应缩放 =================
+def _detect_scale_factor():
+    """检测屏幕缩放比例，优先使用环境变量 WINDBLADE_SCALE 覆盖。"""
+    override = os.environ.get("WINDBLADE_SCALE")
+    if override:
+        try:
+            return max(0.5, min(4.0, float(override)))
+        except ValueError:
+            pass
+
+    # 尝试从 X 资源读取 Xft.dpi
+    try:
+        result = subprocess.run(
+            ["xrdb", "-query"], capture_output=True, text=True, timeout=2
+        )
+        for line in result.stdout.splitlines():
+            if line.startswith("Xft.dpi:"):
+                dpi = float(line.split(":")[-1].strip())
+                if dpi > 0:
+                    return round(dpi / 96.0, 1)
+    except Exception:
+        pass
+
+    # 启发式：根据屏幕分辨率推断
+    try:
+        result = subprocess.run(
+            ["xrandr"], capture_output=True, text=True, timeout=2
+        )
+        for line in result.stdout.splitlines():
+            if " connected" in line:
+                import re
+                match = re.search(r"(\d+)x(\d+)", line)
+                if match:
+                    width = int(match.group(1))
+                    if width >= 3840:
+                        return 2.0
+                    elif width >= 2560:
+                        return 1.5
+    except Exception:
+        pass
+
+    return 1.0
+
+
+SCALE = _detect_scale_factor()
+
+
+def s(value):
+    """将设计稿像素值按当前缩放比换算为实际像素。"""
+    return max(1, int(value * SCALE))
 
 
 # ================= 路径配置 =================
@@ -20,6 +74,16 @@ SCRIPTS_FOLDER = os.path.abspath(
             os.environ.get(
                 "WINDBLADE_SCRIPTS_FOLDER",
                 os.path.join(APP_FOLDER, "shfiles", "wind"),
+            )
+        )
+    )
+)
+PYTHON_SCRIPTS_FOLDER = os.path.abspath(
+    os.path.expanduser(
+        os.path.expandvars(
+            os.environ.get(
+                "WINDBLADE_PYTHON_SCRIPTS_FOLDER",
+                os.path.join(APP_FOLDER, "scripts"),
             )
         )
     )
@@ -60,6 +124,15 @@ TERMINAL_SERVER_NAMES = {
     "gnome-terminal-server",
 }
 DEFAULT_POSE_TOPIC = "/iris_0/mavros/vision_odom/odom"
+PYTHON_TASK_PREFIX = "python:"
+PYTHON_SELECTOR_TASK_ID = "__python_selector__"
+PYTHON_EXECUTABLE = os.environ.get("WINDBLADE_PYTHON_EXECUTABLE", "python3")
+HIDDEN_SHELL_SCRIPTS = {
+    "5.0.takeoff_diagnose.sh",
+    "5.1.px4ctrl自动起飞.sh",
+    "5.2.飞到指定高度.sh",
+    "5.3.direct_mavros_takeoff_2m.sh",
+}
 
 SCRIPT_DETAILS = (
     (("清理", "cleanup"), ("维护工具", "清理 Gazebo 与 ROS 残留进程", COLORS["danger"])),
@@ -67,6 +140,8 @@ SCRIPT_DETAILS = (
     (("slam", "fastlio"), ("定位建图", "启动 FAST-LIO 定位与建图", COLORS["blue"])),
     (("真值", "mavros", "ground"), ("位姿链路", "连接 MAVROS 并发布位姿真值", COLORS["accent"])),
     (("仿真", "gazebo", "simulation"), ("仿真环境", "启动风机巡检仿真环境", COLORS["warning"])),
+    (("diagnose", "check", "state"), ("飞行诊断", "检查 MAVROS、ARM、OFFBOARD 与 setpoint 状态", COLORS["warning"])),
+    (("direct_mavros", "direct mavros"), ("飞行控制", "绕过 XTDrone 直接通过 MAVROS 起飞悬停", COLORS["accent"])),
     (("指定高度", "飞到", "80m", "向上飞", "上升", "climb", "px4ctrl持续"), ("飞行控制", "输入高度后 px4ctrl 飞到目标高度悬停", COLORS["accent"])),
     (("2m", "悬停", "hover", "quick_takeoff"), ("飞行控制", "快速起飞并在 2m 处悬停", COLORS["accent"])),
     (("keyboard", "起飞", "takeoff"), ("飞行控制", "启动键盘控制与起飞流程", COLORS["accent"])),
@@ -74,9 +149,9 @@ SCRIPT_DETAILS = (
 )
 
 
-def rounded_rectangle(canvas, x1, y1, x2, y2, radius=14, **kwargs):
+def rounded_rectangle(canvas, x1, y1, x2, y2, radius=s(14), **kwargs):
     """在 Canvas 上绘制平滑圆角矩形。"""
-    radius = max(2, min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
+    radius = max(s(2), min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
     points = [
         x1 + radius, y1,
         x2 - radius, y1,
@@ -94,17 +169,46 @@ def rounded_rectangle(canvas, x1, y1, x2, y2, radius=14, **kwargs):
     return canvas.create_polygon(points, smooth=True, splinesteps=20, **kwargs)
 
 
+def is_python_task(task_id):
+    return isinstance(task_id, str) and task_id.startswith(PYTHON_TASK_PREFIX)
+
+
+def is_python_selector_task(task_id):
+    return task_id == PYTHON_SELECTOR_TASK_ID
+
+
+def task_filename(task_id):
+    if is_python_task(task_id):
+        return task_id[len(PYTHON_TASK_PREFIX) :]
+    return task_id
+
+
+def task_display_path(task_id):
+    if is_python_selector_task(task_id):
+        return "执行功能"
+    filename = task_filename(task_id)
+    if is_python_task(task_id):
+        return os.path.join("scripts", filename)
+    return filename
+
+
 def script_metadata(filename):
-    stem = os.path.splitext(filename)[0]
+    if is_python_selector_task(filename):
+        return "执行功能", "Python 脚本", "选择 scripts 目录下的 Python3 脚本执行", COLORS["accent"]
+
+    task_name = task_filename(filename)
+    stem = os.path.splitext(os.path.basename(task_name))[0]
     display_parts = stem.split(".")
     while len(display_parts) > 1 and display_parts[0].isdigit():
         display_parts.pop(0)
     display_name = ".".join(display_parts).replace("_", " ")
 
-    lowered = filename.lower()
+    lowered = task_name.lower()
     for keywords, details in SCRIPT_DETAILS:
         if any(keyword in lowered for keyword in keywords):
             return display_name, details[0], details[1], details[2]
+    if is_python_task(filename):
+        return display_name, "Python 脚本", f"执行 scripts/{task_name}", COLORS["accent"]
     return display_name, "任务脚本", "执行已配置的 Shell 任务流程", COLORS["blue"]
 
 
@@ -142,7 +246,7 @@ class ScriptCard(tk.Canvas):
     def __init__(self, parent, index, filename, command):
         super().__init__(
             parent,
-            height=112,
+            height=s(112),
             bg=COLORS["panel"],
             highlightthickness=0,
             borderwidth=0,
@@ -152,7 +256,9 @@ class ScriptCard(tk.Canvas):
         self.filename = filename
         self.command = command
         self.hovered = False
+        self.active = False
         self.title, self.category, self.description, self.accent = script_metadata(filename)
+        self.action_label = "选择  ›" if is_python_selector_task(filename) else "启动  ›"
 
         self.bind("<Configure>", self._draw)
         self.bind("<Enter>", self._on_enter)
@@ -163,66 +269,91 @@ class ScriptCard(tk.Canvas):
         self.delete("all")
         width = self.winfo_width()
         height = self.winfo_height()
-        if width < 80 or height < 40:
+        if width < s(80) or height < s(40):
             return
 
-        fill = COLORS["card_hover"] if self.hovered else COLORS["card"]
-        outline = self.accent if self.hovered else COLORS["border"]
+        if self.active:
+            fill = COLORS["accent_dark"] if not self.hovered else COLORS["card_hover"]
+            outline = self.accent
+            outline_width = 2
+        else:
+            fill = COLORS["card_hover"] if self.hovered else COLORS["card"]
+            outline = self.accent if self.hovered else COLORS["border"]
+            outline_width = 1
         rounded_rectangle(
             self,
-            2,
-            2,
-            width - 2,
-            height - 2,
-            radius=15,
+            s(2),
+            s(2),
+            width - s(2),
+            height - s(2),
+            radius=s(15),
             fill=fill,
             outline=outline,
-            width=1,
+            width=outline_width,
         )
-        self.create_rectangle(3, 23, 7, height - 23, fill=self.accent, outline="")
+        self.create_rectangle(s(3), s(23), s(7), height - s(23), fill=self.accent, outline="")
 
-        self.create_oval(20, 21, 54, 55, fill=COLORS["panel_alt"], outline=self.accent, width=1)
+        index_fill = self.accent if self.active else COLORS["panel_alt"]
+        index_text_fill = COLORS["background"] if self.active else self.accent
+        self.create_oval(s(20), s(21), s(54), s(55), fill=index_fill, outline=self.accent, width=1)
         self.create_text(
-            37,
-            38,
+            s(37),
+            s(38),
             text=f"{self.index:02d}",
-            fill=self.accent,
+            fill=index_text_fill,
             font=(FONT_MONO, 9, "bold"),
         )
         self.create_text(
-            68,
-            19,
+            s(68),
+            s(19),
             text=self.category.upper(),
             anchor="nw",
             fill=self.accent,
             font=(FONT_FAMILY, 8, "bold"),
         )
         self.create_text(
-            68,
-            41,
+            s(68),
+            s(41),
             text=self.title,
             anchor="nw",
-            fill=COLORS["text"],
+            fill=COLORS["accent"] if self.active else COLORS["text"],
             font=(FONT_FAMILY, 12, "bold"),
-            width=max(120, width - 170),
+            width=max(s(120), width - s(170)),
         )
         self.create_text(
-            68,
-            74,
+            s(68),
+            s(74),
             text=self.description,
             anchor="nw",
             fill=COLORS["muted"],
             font=(FONT_FAMILY, 9),
-            width=max(140, width - 105),
+            width=max(s(140), width - s(105)),
         )
         self.create_text(
-            width - 22,
-            40,
-            text="启动  ›",
+            width - s(22),
+            s(40),
+            text="● 运行中" if self.active else self.action_label,
             anchor="e",
-            fill=self.accent if self.hovered else COLORS["muted"],
+            fill=self.accent if (self.hovered or self.active) else COLORS["muted"],
             font=(FONT_FAMILY, 9, "bold"),
         )
+
+        if self.active:
+            self.create_text(
+                width - s(22),
+                s(72),
+                text="已启动，等待进程结束/清理",
+                anchor="e",
+                fill=COLORS["muted"],
+                font=(FONT_FAMILY, 8),
+            )
+
+    def set_active(self, active):
+        active = bool(active)
+        if self.active == active:
+            return
+        self.active = active
+        self._draw()
 
     def _on_enter(self, _event):
         self.hovered = True
@@ -241,8 +372,12 @@ class WindbladeLauncher(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("WINDBLADE · 风机巡检任务控制台")
-        self.geometry("1360x820")
-        self.minsize(1080, 680)
+        self.tk.call("tk", "scaling", SCALE)
+        base_w, base_h = 1360, 820
+        w = min(s(base_w), int(self.winfo_screenwidth() * 0.88))
+        h = min(s(base_h), int(self.winfo_screenheight() * 0.85))
+        self.geometry(f"{w}x{h}")
+        self.minsize(s(1080), s(680))
         self.configure(bg=COLORS["background"])
         self.option_add("*Font", (FONT_FAMILY, 10))
 
@@ -251,6 +386,9 @@ class WindbladeLauncher(tk.Tk):
         # 按启动时记录的 PID/PGID 尝试清理它们留下的子进程组。
         self.running_processes = []
         self.all_scripts = []
+        self.python_scripts = []
+        self.task_cards = {}
+        self.active_task_ids = set()
         self.current_columns = 0
         self._layout_after_id = None
         self.pose_topic = configured_pose_topic()
@@ -289,7 +427,7 @@ class WindbladeLauncher(tk.Tk):
                     pass
 
     def _build_layout(self):
-        self.sidebar = tk.Frame(self, bg=COLORS["sidebar"], width=244)
+        self.sidebar = tk.Frame(self, bg=COLORS["sidebar"], width=s(244))
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
         self._build_sidebar()
@@ -302,12 +440,12 @@ class WindbladeLauncher(tk.Tk):
 
     def _build_sidebar(self):
         brand = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        brand.pack(fill="x", padx=24, pady=(28, 20))
+        brand.pack(fill="x", padx=s(24), pady=(s(28), s(20)))
 
-        logo = tk.Canvas(brand, width=44, height=44, bg=COLORS["sidebar"], highlightthickness=0)
-        logo.pack(side="left", padx=(0, 12))
-        logo.create_oval(2, 2, 42, 42, fill=COLORS["accent_dark"], outline=COLORS["accent"], width=1)
-        logo.create_text(22, 22, text="WB", fill=COLORS["accent"], font=(FONT_MONO, 10, "bold"))
+        logo = tk.Canvas(brand, width=s(44), height=s(44), bg=COLORS["sidebar"], highlightthickness=0)
+        logo.pack(side="left", padx=(0, s(12)))
+        logo.create_oval(s(2), s(2), s(42), s(42), fill=COLORS["accent_dark"], outline=COLORS["accent"], width=1)
+        logo.create_text(s(22), s(22), text="WB", fill=COLORS["accent"], font=(FONT_MONO, 10, "bold"))
 
         brand_text = tk.Frame(brand, bg=COLORS["sidebar"])
         brand_text.pack(side="left", fill="x")
@@ -326,10 +464,10 @@ class WindbladeLauncher(tk.Tk):
             font=(FONT_MONO, 7),
         ).pack(anchor="w")
 
-        tk.Frame(self.sidebar, bg=COLORS["border_soft"], height=1).pack(fill="x", padx=20)
+        tk.Frame(self.sidebar, bg=COLORS["border_soft"], height=1).pack(fill="x", padx=s(20))
 
-        status_box = tk.Frame(self.sidebar, bg=COLORS["panel"], padx=16, pady=14)
-        status_box.pack(fill="x", padx=18, pady=(20, 12))
+        status_box = tk.Frame(self.sidebar, bg=COLORS["panel"], padx=s(16), pady=s(14))
+        status_box.pack(fill="x", padx=s(18), pady=(s(20), s(12)))
         tk.Label(
             status_box,
             text="●  系统就绪",
@@ -344,7 +482,7 @@ class WindbladeLauncher(tk.Tk):
             fg=COLORS["text"],
             font=(FONT_MONO, 18, "bold"),
         )
-        self.clock_label.pack(anchor="w", pady=(8, 0))
+        self.clock_label.pack(anchor="w", pady=(s(8), 0))
         self.date_label = tk.Label(
             status_box,
             text="",
@@ -360,10 +498,10 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["sidebar"],
             fg=COLORS["muted"],
             font=(FONT_FAMILY, 9, "bold"),
-        ).pack(anchor="w", padx=24, pady=(10, 8))
+        ).pack(anchor="w", padx=s(24), pady=(s(10), s(8)))
 
         stats = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        stats.pack(fill="x", padx=18)
+        stats.pack(fill="x", padx=s(18))
         stats.grid_columnconfigure((0, 1), weight=1)
         self.script_stat_value = self._stat_card(stats, 0, "可用脚本", "0", COLORS["blue"])
         self.process_stat_value = self._stat_card(stats, 1, "运行任务", "0", COLORS["accent"])
@@ -374,36 +512,36 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["sidebar"],
             fg=COLORS["muted"],
             font=(FONT_FAMILY, 9, "bold"),
-        ).pack(anchor="w", padx=24, pady=(24, 7))
+        ).pack(anchor="w", padx=s(24), pady=(s(24), s(7)))
         tk.Label(
             self.sidebar,
-            text=SCRIPTS_FOLDER,
+            text=f"Shell: {SCRIPTS_FOLDER}\nPython: {PYTHON_SCRIPTS_FOLDER}",
             bg=COLORS["sidebar"],
             fg=COLORS["dim"],
             justify="left",
-            wraplength=194,
+            wraplength=s(194),
             font=(FONT_MONO, 7),
-        ).pack(anchor="w", padx=24)
+        ).pack(anchor="w", padx=s(24))
 
         shortcuts = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        shortcuts.pack(side="bottom", fill="x", padx=24, pady=22)
+        shortcuts.pack(side="bottom", fill="x", padx=s(24), pady=s(22))
         tk.Label(
             shortcuts,
             text="快捷键",
             bg=COLORS["sidebar"],
             fg=COLORS["muted"],
             font=(FONT_FAMILY, 9, "bold"),
-        ).pack(anchor="w", pady=(0, 8))
+        ).pack(anchor="w", pady=(0, s(8)))
         for key, action in (("Ctrl F", "搜索"), ("F5", "刷新"), ("Ctrl L", "清空日志")):
             row = tk.Frame(shortcuts, bg=COLORS["sidebar"])
-            row.pack(fill="x", pady=2)
+            row.pack(fill="x", pady=s(2))
             tk.Label(
                 row,
                 text=key,
                 bg=COLORS["panel_alt"],
                 fg=COLORS["muted"],
-                padx=6,
-                pady=2,
+                padx=s(6),
+                pady=s(2),
                 font=(FONT_MONO, 7),
             ).pack(side="left")
             tk.Label(
@@ -415,8 +553,8 @@ class WindbladeLauncher(tk.Tk):
             ).pack(side="right")
 
     def _stat_card(self, parent, column, label, value, color):
-        card = tk.Frame(parent, bg=COLORS["panel"], padx=12, pady=12)
-        card.grid(row=0, column=column, sticky="nsew", padx=(0, 5) if column == 0 else (5, 0))
+        card = tk.Frame(parent, bg=COLORS["panel"], padx=s(12), pady=s(12))
+        card.grid(row=0, column=column, sticky="nsew", padx=(0, s(5)) if column == 0 else (s(5), 0))
         value_label = tk.Label(
             card,
             text=value,
@@ -435,8 +573,8 @@ class WindbladeLauncher(tk.Tk):
         return value_label
 
     def _build_header(self):
-        header = tk.Frame(self.workspace, bg=COLORS["background"], height=122)
-        header.pack(fill="x", padx=28, pady=(22, 0))
+        header = tk.Frame(self.workspace, bg=COLORS["background"], height=s(122))
+        header.pack(fill="x", padx=s(28), pady=(s(22), 0))
         header.pack_propagate(False)
 
         heading = tk.Frame(header, bg=COLORS["background"])
@@ -454,16 +592,16 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["background"],
             fg=COLORS["muted"],
             font=(FONT_FAMILY, 10),
-        ).pack(anchor="w", pady=(3, 0))
+        ).pack(anchor="w", pady=(s(3), 0))
 
         actions = tk.Frame(header, bg=COLORS["background"])
-        actions.pack(side="right", anchor="n", pady=2)
-        self._toolbar_button(actions, "刷新", lambda: self.load_buttons(announce=True)).pack(side="left", padx=4)
-        self._toolbar_button(actions, "重启", self.restart_app).pack(side="left", padx=4)
-        self._toolbar_button(actions, "退出", self.safe_exit, danger=True).pack(side="left", padx=(4, 0))
+        actions.pack(side="right", anchor="n", pady=s(2))
+        self._toolbar_button(actions, "刷新", lambda: self.load_buttons(announce=True)).pack(side="left", padx=s(4))
+        self._toolbar_button(actions, "重启", self.restart_app).pack(side="left", padx=s(4))
+        self._toolbar_button(actions, "退出", self.safe_exit, danger=True).pack(side="left", padx=(s(4), 0))
 
-        search_shell = tk.Frame(header, bg=COLORS["panel_alt"], height=40)
-        search_shell.place(x=0, y=76, relwidth=1, width=-2)
+        search_shell = tk.Frame(header, bg=COLORS["panel_alt"], height=s(40))
+        search_shell.place(x=0, y=s(76), relwidth=1, width=-2)
         search_shell.pack_propagate(False)
         tk.Label(
             search_shell,
@@ -471,8 +609,8 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["panel_alt"],
             fg=COLORS["accent"],
             font=(FONT_FAMILY, 9, "bold"),
-        ).pack(side="left", padx=(14, 10))
-        tk.Frame(search_shell, bg=COLORS["border"], width=1).pack(side="left", fill="y", pady=9)
+        ).pack(side="left", padx=(s(14), s(10)))
+        tk.Frame(search_shell, bg=COLORS["border"], width=1).pack(side="left", fill="y", pady=s(9))
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", self._on_search_changed)
         self.search_entry = tk.Entry(
@@ -486,7 +624,7 @@ class WindbladeLauncher(tk.Tk):
             borderwidth=0,
             font=(FONT_FAMILY, 10),
         )
-        self.search_entry.pack(side="left", fill="both", expand=True, padx=12)
+        self.search_entry.pack(side="left", fill="both", expand=True, padx=s(12))
         self.search_hint = tk.Label(
             search_shell,
             text="输入脚本名称或任务关键词",
@@ -494,7 +632,7 @@ class WindbladeLauncher(tk.Tk):
             fg=COLORS["dim"],
             font=(FONT_FAMILY, 8),
         )
-        self.search_hint.pack(side="right", padx=14)
+        self.search_hint.pack(side="right", padx=s(14))
 
     def _toolbar_button(self, parent, text, command, danger=False):
         normal_bg = COLORS["danger_dark"] if danger else COLORS["panel_alt"]
@@ -511,8 +649,8 @@ class WindbladeLauncher(tk.Tk):
             activeforeground=hover_fg,
             relief="flat",
             borderwidth=0,
-            padx=17,
-            pady=8,
+            padx=s(17),
+            pady=s(8),
             cursor="hand2",
             font=(FONT_FAMILY, 9, "bold"),
         )
@@ -522,16 +660,16 @@ class WindbladeLauncher(tk.Tk):
 
     def _build_content(self):
         content = tk.Frame(self.workspace, bg=COLORS["background"])
-        content.pack(fill="both", expand=True, padx=28, pady=(15, 14))
+        content.pack(fill="both", expand=True, padx=s(28), pady=(s(15), s(14)))
 
         scripts_panel = tk.Frame(content, bg=COLORS["panel"])
-        scripts_panel.pack(side="left", fill="both", expand=True, padx=(0, 14))
+        scripts_panel.pack(side="left", fill="both", expand=True, padx=(0, s(14)))
 
-        scripts_header = tk.Frame(scripts_panel, bg=COLORS["panel"], height=58)
-        scripts_header.pack(fill="x", padx=18, pady=(8, 0))
+        scripts_header = tk.Frame(scripts_panel, bg=COLORS["panel"], height=s(58))
+        scripts_header.pack(fill="x", padx=s(18), pady=(s(8), 0))
         scripts_header.pack_propagate(False)
         heading = tk.Frame(scripts_header, bg=COLORS["panel"])
-        heading.pack(side="left", anchor="w", pady=8)
+        heading.pack(side="left", anchor="w", pady=s(8))
         tk.Label(
             heading,
             text="可用任务",
@@ -569,8 +707,8 @@ class WindbladeLauncher(tk.Tk):
             (0, 0), window=self.scroll_content, anchor="nw", tags="content"
         )
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.canvas.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 10))
-        self.scrollbar.pack(side="right", fill="y", pady=(0, 10))
+        self.canvas.pack(side="left", fill="both", expand=True, padx=(s(8), 0), pady=(0, s(10)))
+        self.scrollbar.pack(side="right", fill="y", pady=(0, s(10)))
 
         self.scroll_content.bind("<Configure>", self._update_scroll_region)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
@@ -580,17 +718,17 @@ class WindbladeLauncher(tk.Tk):
         self._build_log_panel(content)
 
     def _build_log_panel(self, parent):
-        log_panel = tk.Frame(parent, bg=COLORS["panel"], width=372)
+        log_panel = tk.Frame(parent, bg=COLORS["panel"], width=s(372))
         log_panel.pack(side="right", fill="both")
         log_panel.pack_propagate(False)
 
         self._build_pose_panel(log_panel)
 
-        log_header = tk.Frame(log_panel, bg=COLORS["panel"], height=66)
-        log_header.pack(fill="x", padx=17)
+        log_header = tk.Frame(log_panel, bg=COLORS["panel"], height=s(66))
+        log_header.pack(fill="x", padx=s(17))
         log_header.pack_propagate(False)
         title_box = tk.Frame(log_header, bg=COLORS["panel"])
-        title_box.pack(side="left", pady=12)
+        title_box.pack(side="left", pady=s(12))
         tk.Label(
             title_box,
             text="运行日志",
@@ -616,15 +754,15 @@ class WindbladeLauncher(tk.Tk):
             activeforeground=COLORS["text"],
             relief="flat",
             borderwidth=0,
-            padx=11,
-            pady=5,
+            padx=s(11),
+            pady=s(5),
             cursor="hand2",
             font=(FONT_FAMILY, 8),
         )
         clear_button.pack(side="right")
 
         log_body = tk.Frame(log_panel, bg=COLORS["log"])
-        log_body.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        log_body.pack(fill="both", expand=True, padx=s(12), pady=(0, s(12)))
         log_scroll = tk.Scrollbar(
             log_body,
             bg=COLORS["panel_alt"],
@@ -640,8 +778,8 @@ class WindbladeLauncher(tk.Tk):
             insertbackground=COLORS["accent"],
             relief="flat",
             borderwidth=0,
-            padx=13,
-            pady=13,
+            padx=s(13),
+            pady=s(13),
             wrap="word",
             state="disabled",
             yscrollcommand=log_scroll.set,
@@ -659,8 +797,8 @@ class WindbladeLauncher(tk.Tk):
         self.log_text.tag_configure("error", foreground=COLORS["danger"])
 
     def _build_pose_panel(self, parent):
-        pose_panel = tk.Frame(parent, bg=COLORS["panel_alt"], padx=14, pady=12)
-        pose_panel.pack(fill="x", padx=12, pady=(12, 4))
+        pose_panel = tk.Frame(parent, bg=COLORS["panel_alt"], padx=s(14), pady=s(12))
+        pose_panel.pack(fill="x", padx=s(12), pady=(s(12), s(4)))
 
         header = tk.Frame(pose_panel, bg=COLORS["panel_alt"])
         header.pack(fill="x")
@@ -687,10 +825,10 @@ class WindbladeLauncher(tk.Tk):
             fg=COLORS["dim"],
             anchor="w",
             justify="left",
-            wraplength=320,
+            wraplength=s(320),
             font=(FONT_MONO, 7),
         )
-        self.pose_topic_label.pack(fill="x", pady=(5, 8))
+        self.pose_topic_label.pack(fill="x", pady=(s(5), s(8)))
 
         grid = tk.Frame(pose_panel, bg=COLORS["panel_alt"])
         grid.pack(fill="x")
@@ -711,7 +849,7 @@ class WindbladeLauncher(tk.Tk):
             self.pose_values[key] = self._pose_metric(grid, row, column, label, unit)
 
         footer = tk.Frame(pose_panel, bg=COLORS["panel_alt"])
-        footer.pack(fill="x", pady=(8, 0))
+        footer.pack(fill="x", pady=(s(8), 0))
         self.pose_frame_label = tk.Label(
             footer,
             text="Frame: --",
@@ -730,8 +868,8 @@ class WindbladeLauncher(tk.Tk):
         self.pose_age_label.pack(side="right")
 
     def _pose_metric(self, parent, row, column, label, unit):
-        cell = tk.Frame(parent, bg=COLORS["panel"], padx=8, pady=7)
-        cell.grid(row=row, column=column, sticky="nsew", padx=3, pady=3)
+        cell = tk.Frame(parent, bg=COLORS["panel"], padx=s(8), pady=s(7))
+        cell.grid(row=row, column=column, sticky="nsew", padx=s(3), pady=s(3))
         tk.Label(
             cell,
             text=f"{label} / {unit}",
@@ -750,7 +888,7 @@ class WindbladeLauncher(tk.Tk):
         return value_label
 
     def _build_status_bar(self):
-        bar = tk.Frame(self.workspace, bg=COLORS["sidebar"], height=30)
+        bar = tk.Frame(self.workspace, bg=COLORS["sidebar"], height=s(30))
         bar.pack(fill="x", side="bottom")
         bar.pack_propagate(False)
         self.footer_status = tk.Label(
@@ -760,42 +898,72 @@ class WindbladeLauncher(tk.Tk):
             fg=COLORS["accent"],
             font=(FONT_MONO, 7, "bold"),
         )
-        self.footer_status.pack(side="left", padx=28)
+        self.footer_status.pack(side="left", padx=s(28))
         tk.Label(
             bar,
             text="WINDBLADE CONTROL  /  ROS MISSION LAUNCHER",
             bg=COLORS["sidebar"],
             fg=COLORS["dim"],
             font=(FONT_MONO, 7),
-        ).pack(side="right", padx=28)
+        ).pack(side="right", padx=s(28))
 
     # ---------- 脚本列表 ----------
     def load_buttons(self, announce=False):
-        if not os.path.isdir(SCRIPTS_FOLDER):
-            self.all_scripts = []
+        tasks = []
+        errors = []
+        shell_count = 0
+
+        if os.path.isdir(SCRIPTS_FOLDER):
+            try:
+                shell_scripts = sorted(
+                    filename
+                    for filename in os.listdir(SCRIPTS_FOLDER)
+                    if filename.lower().endswith(".sh") and filename not in HIDDEN_SHELL_SCRIPTS
+                )
+                tasks.extend(shell_scripts)
+                shell_count = len(shell_scripts)
+            except OSError as exc:
+                errors.append(f"读取 Shell 脚本目录失败：{exc}")
+        else:
+            errors.append(f"Shell 脚本目录不存在：{SCRIPTS_FOLDER}")
+
+        self.python_scripts = []
+        if os.path.isdir(PYTHON_SCRIPTS_FOLDER):
+            try:
+                self.python_scripts = [
+                    filename
+                    for filename in sorted(os.listdir(PYTHON_SCRIPTS_FOLDER))
+                    if filename.lower().endswith(".py") and not filename.startswith(".")
+                ]
+                if self.python_scripts:
+                    tasks.append(PYTHON_SELECTOR_TASK_ID)
+            except OSError as exc:
+                errors.append(f"读取 Python 脚本目录失败：{exc}")
+        else:
+            errors.append(f"Python 脚本目录不存在：{PYTHON_SCRIPTS_FOLDER}")
+
+        self.all_scripts = tasks
+        for error in errors:
+            self.log(error, "warning")
+
+        if not self.all_scripts:
             self.script_stat_value.configure(text="0")
             self.script_count_label.configure(text="脚本目录不可用")
-            self._render_empty_state("无法找到脚本目录", SCRIPTS_FOLDER, error=True)
-            self.log(f"脚本目录不存在：{SCRIPTS_FOLDER}", "error")
-            return
-
-        try:
-            self.all_scripts = sorted(
-                filename
-                for filename in os.listdir(SCRIPTS_FOLDER)
-                if filename.lower().endswith(".sh")
+            self._render_empty_state(
+                "暂无可用任务",
+                "请将 .sh 放入 shfiles/wind，或将 .py 放入 scripts",
+                error=bool(errors),
             )
-        except OSError as exc:
-            self.all_scripts = []
-            self._render_empty_state("无法读取脚本目录", str(exc), error=True)
-            self.log(f"读取脚本目录失败：{exc}", "error")
             return
 
-        self.script_stat_value.configure(text=str(len(self.all_scripts)))
+        self.script_stat_value.configure(text=str(shell_count + len(self.python_scripts)))
         self.search_var.set("")
         self._render_scripts(self.all_scripts)
         if announce:
-            self.log(f"脚本列表已刷新，共发现 {len(self.all_scripts)} 个任务", "info")
+            self.log(
+                f"脚本列表已刷新，共发现 {shell_count} 个 Shell 脚本、{len(self.python_scripts)} 个 Python 脚本",
+                "info",
+            )
 
     def filter_buttons(self):
         query = self.search_var.get().strip().lower()
@@ -804,30 +972,65 @@ class WindbladeLauncher(tk.Tk):
         else:
             filtered = []
             for filename in self.all_scripts:
-                title, category, description, _accent = script_metadata(filename)
-                haystack = " ".join((filename, title, category, description)).lower()
+                haystack = self._task_search_text(filename)
                 if query in haystack:
                     filtered.append(filename)
         self._render_scripts(filtered, query=query)
 
+    def _task_search_text(self, task_id):
+        title, category, description, _accent = script_metadata(task_id)
+        extra = ""
+        if is_python_selector_task(task_id):
+            extra = " ".join(self.python_scripts)
+        return " ".join((task_display_path(task_id), title, category, description, extra)).lower()
+
+    def _task_is_active(self, task_id):
+        if is_python_selector_task(task_id):
+            return any(is_python_task(active_id) for active_id in self.active_task_ids)
+        return task_id in self.active_task_ids
+
+    def _task_has_active_records(self, task_id):
+        return any(
+            record.get("task_id") == task_id and self._is_process_record_active(record)
+            for record in self.running_processes
+        )
+
+    def _active_python_task_ids(self):
+        task_ids = set()
+        for record in self.running_processes:
+            task_id = record.get("task_id")
+            if is_python_task(task_id) and self._is_process_record_active(record):
+                task_ids.add(task_id)
+        return sorted(task_ids, key=task_display_path)
+
+    def _apply_task_states_to_cards(self):
+        for task_id, card in list(self.task_cards.items()):
+            if not card.winfo_exists():
+                self.task_cards.pop(task_id, None)
+                continue
+            card.set_active(self._task_is_active(task_id))
+
     def _render_scripts(self, files, query=""):
         for widget in self.scroll_content.winfo_children():
             widget.destroy()
+        self.task_cards = {}
 
         if not files:
             if query:
                 self.script_count_label.configure(text="没有匹配的任务")
                 self._render_empty_state("未找到匹配项", f"换一个关键词试试：{query}")
             else:
-                self.script_count_label.configure(text="目录中没有 Shell 脚本")
-                self._render_empty_state("暂无可用任务", "请将 .sh 文件放入脚本目录")
+                self.script_count_label.configure(text="目录中没有可执行脚本")
+                self._render_empty_state("暂无可用任务", "请将 .sh 放入 shfiles/wind，或将 .py 放入 scripts")
             return
 
         total = len(self.all_scripts)
         if query:
             self.script_count_label.configure(text=f"找到 {len(files)} / {total} 个任务")
         else:
-            self.script_count_label.configure(text=f"共 {total} 个任务 · 点击卡片即可启动")
+            shell_count = sum(1 for task_id in self.all_scripts if not is_python_selector_task(task_id))
+            python_hint = f" · Python {len(self.python_scripts)} 个" if self.python_scripts else ""
+            self.script_count_label.configure(text=f"共 {shell_count} 个 Shell 入口{python_hint} · 点击卡片即可启动")
 
         columns = self._desired_columns()
         self.current_columns = columns
@@ -841,14 +1044,16 @@ class WindbladeLauncher(tk.Tk):
                 self.scroll_content,
                 index=index,
                 filename=filename,
-                command=lambda selected=filename: self.run_script(selected),
+                command=lambda selected=filename: self.show_python_selector() if is_python_selector_task(selected) else self.run_script(selected),
             )
+            card.set_active(self._task_is_active(filename))
+            self.task_cards[filename] = card
             card.grid(
                 row=row,
                 column=column,
                 sticky="nsew",
-                padx=(10, 6) if column == 0 else (6, 10),
-                pady=6,
+                padx=(s(10), s(6)) if column == 0 else (s(6), s(10)),
+                pady=s(6),
             )
         self.after_idle(self._update_scroll_region)
 
@@ -856,7 +1061,7 @@ class WindbladeLauncher(tk.Tk):
         for widget in self.scroll_content.winfo_children():
             widget.destroy()
         box = tk.Frame(self.scroll_content, bg=COLORS["panel"])
-        box.pack(fill="both", expand=True, pady=100)
+        box.pack(fill="both", expand=True, pady=s(100))
         color = COLORS["danger"] if error else COLORS["muted"]
         tk.Label(
             box,
@@ -864,7 +1069,7 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["panel_alt"],
             fg=color,
             width=3,
-            pady=8,
+            pady=s(8),
             font=(FONT_MONO, 14, "bold"),
         ).pack()
         tk.Label(
@@ -873,23 +1078,23 @@ class WindbladeLauncher(tk.Tk):
             bg=COLORS["panel"],
             fg=COLORS["text"],
             font=(FONT_FAMILY, 12, "bold"),
-        ).pack(pady=(14, 4))
+        ).pack(pady=(s(14), s(4)))
         tk.Label(
             box,
             text=detail,
             bg=COLORS["panel"],
             fg=COLORS["muted"],
-            wraplength=420,
+            wraplength=s(420),
             justify="center",
             font=(FONT_FAMILY, 9),
         ).pack()
 
     def _desired_columns(self):
-        return 2 if self.canvas.winfo_width() >= 560 else 1
+        return 2 if self.canvas.winfo_width() >= s(560) else 1
 
     def _on_canvas_resize(self, event):
-        self.canvas.itemconfigure(self.canvas_window, width=max(1, event.width - 2))
-        desired = 2 if event.width >= 560 else 1
+        self.canvas.itemconfigure(self.canvas_window, width=max(1, event.width - s(2)))
+        desired = 2 if event.width >= s(560) else 1
         if self.current_columns and desired != self.current_columns:
             if self._layout_after_id:
                 self.after_cancel(self._layout_after_id)
@@ -1305,11 +1510,16 @@ class WindbladeLauncher(tk.Tk):
                 return
 
     def _is_process_record_active(self, record):
-        if self._refresh_process_record(record):
-            return True
-
         process = record.get("process")
-        if process and process.poll() is None:
+        if process:
+            if process.poll() is None:
+                self._refresh_process_record(record)
+                return True
+            # 先 poll() 回收已退出的直接子进程，再按 launch token 查找
+            # 仍然存活的终端 bash / python 子进程，避免把僵尸 PID 误判为运行中。
+            return bool(self._refresh_process_record(record))
+
+        if self._refresh_process_record(record):
             return True
 
         pid = record.get("pid")
@@ -1323,7 +1533,20 @@ class WindbladeLauncher(tk.Tk):
         return False
 
     def _active_processes(self):
-        return sum(1 for record in self.running_processes if self._is_process_record_active(record))
+        active_count = 0
+        active_task_ids = set()
+        for record in self.running_processes:
+            if self._is_process_record_active(record):
+                active_count += 1
+                task_id = record.get("task_id")
+                if task_id:
+                    active_task_ids.add(task_id)
+
+        if active_task_ids != self.active_task_ids:
+            self.active_task_ids = active_task_ids
+            self._apply_task_states_to_cards()
+
+        return active_count
 
     def _update_process_status(self):
         active = self._active_processes()
@@ -1337,23 +1560,366 @@ class WindbladeLauncher(tk.Tk):
         self.after(1200, self._update_process_status)
 
     # ---------- 任务与窗口操作 ----------
-    def run_script(self, filename):
-        path = os.path.join(SCRIPTS_FOLDER, filename)
-        if not os.path.isfile(path):
-            self.log(f"脚本不存在：{filename}", "error")
+    def _scan_python_scripts(self):
+        if not os.path.isdir(PYTHON_SCRIPTS_FOLDER):
+            return []
+        try:
+            return [
+                filename
+                for filename in sorted(os.listdir(PYTHON_SCRIPTS_FOLDER))
+                if filename.lower().endswith(".py") and not filename.startswith(".")
+            ]
+        except OSError as exc:
+            self.log(f"读取 Python 脚本目录失败：{exc}", "error")
+            return []
+
+    def show_python_selector(self):
+        self.python_scripts = self._scan_python_scripts()
+        if not self.python_scripts:
+            messagebox.showinfo("执行功能", f"没有找到 Python 脚本：\n{PYTHON_SCRIPTS_FOLDER}")
+            self.log(f"Python 脚本目录中没有可执行 .py：{PYTHON_SCRIPTS_FOLDER}", "warning")
             return
 
-        self.log(f"正在启动：{filename}", "info")
+        popup = tk.Toplevel(self)
+        popup.title("执行功能 · 选择 Python 脚本")
+        popup.configure(bg=COLORS["background"])
+        popup.geometry(f"{s(560)}x{s(520)}")
+        popup.minsize(s(500), s(420))
+        popup.transient(self)
+
+        shell = tk.Frame(popup, bg=COLORS["background"], padx=s(22), pady=s(20))
+        shell.pack(fill="both", expand=True)
+
+        header = tk.Frame(shell, bg=COLORS["background"])
+        header.pack(fill="x")
+        tk.Label(
+            header,
+            text="执行功能",
+            bg=COLORS["background"],
+            fg=COLORS["text"],
+            font=(FONT_FAMILY, 18, "bold"),
+        ).pack(side="left")
+        tk.Button(
+            header,
+            text="关闭",
+            command=popup.destroy,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["muted"],
+            activebackground=COLORS["danger_dark"],
+            activeforeground=COLORS["text"],
+            relief="flat",
+            borderwidth=0,
+            padx=s(12),
+            pady=s(5),
+            cursor="hand2",
+            font=(FONT_FAMILY, 8, "bold"),
+        ).pack(side="right")
+
+        tk.Label(
+            shell,
+            text=f"从 scripts 文件夹选择要执行的 Python3 脚本 · 共 {len(self.python_scripts)} 个",
+            bg=COLORS["background"],
+            fg=COLORS["muted"],
+            font=(FONT_FAMILY, 9),
+        ).pack(anchor="w", pady=(s(6), s(12)))
+
+        search_var = tk.StringVar()
+        search = tk.Entry(
+            shell,
+            textvariable=search_var,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["text"],
+            insertbackground=COLORS["accent"],
+            selectbackground=COLORS["blue_dark"],
+            relief="flat",
+            borderwidth=0,
+            font=(FONT_FAMILY, 10),
+        )
+        search.pack(fill="x", ipady=s(8))
+        search.insert(0, "")
+
+        body = tk.Frame(shell, bg=COLORS["background"])
+        body.pack(fill="both", expand=True, pady=(s(14), 0))
+
+        list_shell = tk.Frame(body, bg=COLORS["panel"])
+        list_shell.pack(side="left", fill="both", expand=True, padx=(0, s(12)))
+        scrollbar = tk.Scrollbar(
+            list_shell,
+            orient="vertical",
+            bg=COLORS["panel_alt"],
+            troughcolor=COLORS["panel"],
+            activebackground=COLORS["accent"],
+            relief="flat",
+            borderwidth=0,
+        )
+        scrollbar.pack(side="right", fill="y")
+        script_list = tk.Listbox(
+            list_shell,
+            bg=COLORS["panel"],
+            fg=COLORS["text"],
+            selectbackground=COLORS["accent_dark"],
+            selectforeground=COLORS["accent"],
+            activestyle="none",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=0,
+            yscrollcommand=scrollbar.set,
+            font=(FONT_MONO, 10),
+            height=12,
+        )
+        script_list.pack(side="left", fill="both", expand=True, padx=s(10), pady=s(10))
+        scrollbar.configure(command=script_list.yview)
+
+        detail = tk.Frame(body, bg=COLORS["panel_alt"], width=s(210), padx=s(14), pady=s(14))
+        detail.pack(side="right", fill="y")
+        detail.pack_propagate(False)
+        self._selector_title_label = tk.Label(
+            detail,
+            text="选择一个脚本",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["text"],
+            wraplength=s(170),
+            justify="left",
+            font=(FONT_FAMILY, 13, "bold"),
+        )
+        self._selector_title_label.pack(anchor="w")
+        self._selector_category_label = tk.Label(
+            detail,
+            text="Python 脚本",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["accent"],
+            font=(FONT_FAMILY, 8, "bold"),
+        )
+        self._selector_category_label.pack(anchor="w", pady=(s(8), 0))
+        self._selector_desc_label = tk.Label(
+            detail,
+            text="从左侧列表选择 scripts 目录下的脚本。",
+            bg=COLORS["panel_alt"],
+            fg=COLORS["muted"],
+            wraplength=s(170),
+            justify="left",
+            font=(FONT_FAMILY, 9),
+        )
+        self._selector_desc_label.pack(anchor="w", pady=(s(10), 0))
+        self._selector_path_label = tk.Label(
+            detail,
+            text=PYTHON_SCRIPTS_FOLDER,
+            bg=COLORS["panel_alt"],
+            fg=COLORS["dim"],
+            wraplength=s(170),
+            justify="left",
+            font=(FONT_MONO, 7),
+        )
+        self._selector_path_label.pack(anchor="w", pady=(s(12), 0))
+
+        selected_script = {"name": None}
+
+        def choose(script_name):
+            if not script_name:
+                messagebox.showinfo("执行功能", "请先选择一个 Python 脚本。")
+                return
+            popup.destroy()
+            self.run_script(f"{PYTHON_TASK_PREFIX}{script_name}")
+
+        def stop_selected_script():
+            script_name = selected_script["name"]
+            if not script_name:
+                messagebox.showinfo("执行功能", "请先选择一个 Python 脚本。")
+                return
+            self.stop_task(f"{PYTHON_TASK_PREFIX}{script_name}")
+            update_detail(script_name)
+
+        def stop_all_python_scripts():
+            self.stop_all_python_tasks()
+            update_detail(selected_script["name"])
+
+        actions = tk.Frame(detail, bg=COLORS["panel_alt"])
+        actions.pack(side="bottom", fill="x")
+
+        run_button = tk.Button(
+            actions,
+            text="执行选中脚本",
+            command=lambda: choose(selected_script["name"]),
+            bg=COLORS["accent_dark"],
+            fg=COLORS["accent"],
+            activebackground=COLORS["accent"],
+            activeforeground=COLORS["background"],
+            relief="flat",
+            borderwidth=0,
+            padx=s(12),
+            pady=s(9),
+            cursor="hand2",
+            state="disabled",
+            disabledforeground=COLORS["dim"],
+            font=(FONT_FAMILY, 9, "bold"),
+        )
+        run_button.pack(fill="x")
+
+        stop_button = tk.Button(
+            actions,
+            text="停止选中脚本",
+            command=stop_selected_script,
+            bg=COLORS["danger_dark"],
+            fg=COLORS["danger"],
+            activebackground=COLORS["danger"],
+            activeforeground=COLORS["text"],
+            relief="flat",
+            borderwidth=0,
+            padx=s(12),
+            pady=s(9),
+            cursor="hand2",
+            state="disabled",
+            disabledforeground=COLORS["dim"],
+            font=(FONT_FAMILY, 9, "bold"),
+        )
+        stop_button.pack(fill="x", pady=(s(8), 0))
+
+        stop_all_button = tk.Button(
+            actions,
+            text="停止全部 Python",
+            command=stop_all_python_scripts,
+            bg=COLORS["danger_dark"],
+            fg=COLORS["danger"],
+            activebackground=COLORS["danger"],
+            activeforeground=COLORS["text"],
+            relief="flat",
+            borderwidth=0,
+            padx=s(12),
+            pady=s(9),
+            cursor="hand2",
+            state="disabled",
+            disabledforeground=COLORS["dim"],
+            font=(FONT_FAMILY, 9, "bold"),
+        )
+        stop_all_button.pack(fill="x", pady=(s(8), 0))
+
+        matched_scripts = []
+
+        def update_detail(script_name=None):
+            selected_script["name"] = script_name
+            active_python_task_ids = set(self._active_python_task_ids())
+            if not script_name:
+                self._selector_title_label.configure(text="选择一个脚本")
+                self._selector_category_label.configure(text="Python 脚本", fg=COLORS["accent"])
+                self._selector_desc_label.configure(text="从左侧列表选择 scripts 目录下的脚本。")
+                self._selector_path_label.configure(text=PYTHON_SCRIPTS_FOLDER)
+                run_button.configure(state="disabled")
+                stop_button.configure(state="disabled")
+                stop_all_button.configure(state="normal" if active_python_task_ids else "disabled")
+                return
+
+            title, category, description, accent = script_metadata(f"{PYTHON_TASK_PREFIX}{script_name}")
+            self._selector_title_label.configure(text=title)
+            self._selector_category_label.configure(text=category, fg=accent)
+            self._selector_desc_label.configure(text=description)
+            self._selector_path_label.configure(text=f"scripts/{script_name}")
+            run_button.configure(state="normal")
+            stop_button.configure(
+                state="normal" if f"{PYTHON_TASK_PREFIX}{script_name}" in active_python_task_ids else "disabled"
+            )
+            stop_all_button.configure(state="normal" if active_python_task_ids else "disabled")
+
+        def on_select(_event=None):
+            selection = script_list.curselection()
+            if not selection:
+                update_detail(None)
+                return
+            index = selection[0]
+            if index >= len(matched_scripts):
+                update_detail(None)
+                return
+            update_detail(matched_scripts[index])
+
+        def render_list(*_args):
+            nonlocal matched_scripts
+            query = search_var.get().strip().lower()
+            script_list.delete(0, "end")
+            matched_scripts = []
+            for script_name in self.python_scripts:
+                title, category, description, _accent = script_metadata(f"{PYTHON_TASK_PREFIX}{script_name}")
+                haystack = " ".join((script_name, title, category, description)).lower()
+                if not query or query in haystack:
+                    matched_scripts.append(script_name)
+
+            if not matched_scripts:
+                script_list.insert("end", "没有匹配的 Python 脚本")
+                update_detail(None)
+                return
+
+            for script_name in matched_scripts:
+                script_list.insert("end", script_name)
+            script_list.selection_clear(0, "end")
+            script_list.selection_set(0)
+            script_list.activate(0)
+            update_detail(matched_scripts[0])
+
+        script_list.bind("<<ListboxSelect>>", on_select)
+        script_list.bind("<Double-Button-1>", lambda _event: choose(selected_script["name"]))
+        popup.bind("<Return>", lambda _event: choose(selected_script["name"]))
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        search_var.trace_add("write", render_list)
+        render_list()
+        popup.grab_set()
+        popup.lift()
+        search.focus_set()
+
+    def _build_python_terminal_command(self, path, folder, display_name):
+        terminal = shutil.which("gnome-terminal")
+        if not terminal:
+            terminal = shutil.which("x-terminal-emulator")
+
+        shell_command = " ".join(
+            (
+                f"cd {shlex.quote(folder)};",
+                f"echo {shlex.quote('WINDBLADE Python 输出窗口')};",
+                f"echo {shlex.quote('脚本: ' + display_name)};",
+                "echo;",
+                f"{shlex.quote(PYTHON_EXECUTABLE)} -u {shlex.quote(path)};",
+                "status=$?;",
+                "echo;",
+                "echo \"[脚本已结束，退出码: ${status}]\";",
+                "echo \"窗口会保留用于查看输出；关闭窗口或按 Ctrl+D 退出。\";",
+                "exec bash",
+            )
+        )
+
+        title = f"WINDBLADE Python · {os.path.basename(path)}"
+        if terminal and os.path.basename(terminal) == "gnome-terminal":
+            return [terminal, "--window", f"--title={title}", "--", "bash", "-lc", shell_command]
+        if terminal:
+            return [terminal, "-e", f"bash -lc {shlex.quote(shell_command)}"]
+
+        # 没有图形终端时，退回直接运行，至少功能还能执行。
+        return [PYTHON_EXECUTABLE, "-u", path]
+
+    def run_script(self, filename):
+        if is_python_selector_task(filename):
+            self.show_python_selector()
+            return
+
+        is_python = is_python_task(filename)
+        task_id = filename
+        task_name = task_filename(filename)
+        folder = PYTHON_SCRIPTS_FOLDER if is_python else SCRIPTS_FOLDER
+        path = os.path.join(folder, task_name)
+        display_name = task_display_path(filename)
+        if not os.path.isfile(path):
+            self.log(f"脚本不存在：{display_name}", "error")
+            return
+
+        self.log(f"正在启动：{display_name}", "info")
         try:
-            os.chmod(path, 0o755)
+            if not is_python:
+                os.chmod(path, 0o755)
             launch_id = f"windblade-{os.getpid()}-{int(time.time() * 1000)}-{len(self.running_processes) + 1}"
             launch_env = os.environ.copy()
             launch_env[WINDBLADE_LAUNCH_ID_ENV] = launch_id
-            launch_env[WINDBLADE_SCRIPT_NAME_ENV] = filename
+            launch_env[WINDBLADE_SCRIPT_NAME_ENV] = display_name
             launch_env[WINDBLADE_PARENT_PID_ENV] = str(os.getpid())
+            command = self._build_python_terminal_command(path, folder, display_name) if is_python else [path]
             process = subprocess.Popen(
-                [path],
-                cwd=SCRIPTS_FOLDER,
+                command,
+                cwd=folder,
                 start_new_session=True,
                 env=launch_env,
             )
@@ -1363,7 +1929,8 @@ class WindbladeLauncher(tk.Tk):
                 pgid = None
 
             record = {
-                "filename": filename,
+                "task_id": task_id,
+                "filename": display_name,
                 "pid": process.pid,
                 "pgid": pgid,
                 "process": process,
@@ -1378,11 +1945,67 @@ class WindbladeLauncher(tk.Tk):
             self.after(5000, lambda launch_id=launch_id: self._refresh_process_record_by_launch_id(launch_id, announce=False))
             self.process_stat_value.configure(text=str(self._active_processes()))
             if pgid:
-                self.log(f"启动成功：{filename}  ·  PID {process.pid}  ·  PGID {pgid}  ·  已启用终端追踪", "success")
+                self.log(f"启动成功：{display_name}  ·  PID {process.pid}  ·  PGID {pgid}  ·  已启用进程追踪", "success")
             else:
-                self.log(f"启动成功：{filename}  ·  PID {process.pid}  ·  已启用终端追踪", "success")
+                self.log(f"启动成功：{display_name}  ·  PID {process.pid}  ·  已启用进程追踪", "success")
         except Exception as exc:
-            self.log(f"启动失败：{filename}  ·  {exc}", "error")
+            self.log(f"启动失败：{display_name}  ·  {exc}", "error")
+
+    def stop_task(self, task_id):
+        records = [record for record in self.running_processes if record.get("task_id") == task_id]
+        if not records:
+            self.log(f"没有找到正在运行的任务：{task_display_path(task_id)}", "warning")
+            self._active_processes()
+            return
+
+        active_records = [record for record in records if self._is_process_record_active(record)]
+        if not active_records:
+            self.running_processes = [record for record in self.running_processes if record.get("task_id") != task_id]
+            self._active_processes()
+            self.log(f"任务已不在运行：{task_display_path(task_id)}", "info")
+            return
+
+        self.log(f"正在停止：{task_display_path(task_id)}  ·  {len(active_records)} 个实例", "warning")
+        for record in active_records:
+            self._refresh_process_record(record, announce=True)
+            self._send_signal_to_process_record(record, signal.SIGTERM)
+
+        self.update_idletasks()
+        time.sleep(0.45)
+
+        for record in active_records:
+            if self._is_process_record_active(record):
+                self._send_signal_to_process_record(record, signal.SIGKILL)
+
+        self.running_processes = [
+            record
+            for record in self.running_processes
+            if not (record.get("task_id") == task_id and not self._is_process_record_active(record))
+        ]
+        active = self._active_processes()
+        self.process_stat_value.configure(text=str(active))
+        if not self._task_has_active_records(task_id):
+            self.log(f"已停止：{task_display_path(task_id)}", "success")
+
+    def stop_all_python_tasks(self):
+        python_task_ids = self._active_python_task_ids()
+        if not python_task_ids:
+            self.log("当前没有由 WINDBLADE 启动的 Python 脚本在运行", "info")
+            self.process_stat_value.configure(text=str(self._active_processes()))
+            return 0
+
+        self.log(f"正在一键停止全部 Python 脚本：{len(python_task_ids)} 个任务", "warning")
+        for task_id in python_task_ids:
+            self.stop_task(task_id)
+
+        active = self._active_processes()
+        self.process_stat_value.configure(text=str(active))
+        remaining_python_tasks = self._active_python_task_ids()
+        if remaining_python_tasks:
+            self.log(f"仍有 {len(remaining_python_tasks)} 个 Python 任务未退出，可再次点击停止全部 Python", "warning")
+        else:
+            self.log("已关闭全部由 WINDBLADE 启动的 Python 脚本", "success")
+        return len(python_task_ids)
 
     def restart_app(self):
         if not messagebox.askyesno("重启控制台", "将停止当前启动的任务并重新打开控制台，是否继续？"):
@@ -1409,8 +2032,11 @@ class WindbladeLauncher(tk.Tk):
 
     def _cleanup_processes(self):
         records = list(self.running_processes)
+        python_records = [record for record in records if is_python_task(record.get("task_id"))]
         if records:
             self.log(f"正在停止 {len(records)} 条脚本启动记录…", "warning")
+        if python_records:
+            self.log(f"检测到 {len(python_records)} 个 Python 脚本记录，将在重启/关闭前强制清理", "warning")
 
         for record in records:
             self._refresh_process_record(record, announce=True)
@@ -1433,8 +2059,63 @@ class WindbladeLauncher(tk.Tk):
                         f"强制关闭残留进程：{record.get('filename', '未知脚本')}  ·  目标 {kill_count} 个",
                         "warning",
                     )
+            self._force_cleanup_python_records(python_records)
             self.update_idletasks()
         self.running_processes.clear()
+        if self.active_task_ids:
+            self.active_task_ids.clear()
+            self._apply_task_states_to_cards()
+        self._kill_gazebo_processes()
+
+    def _kill_gazebo_processes(self):
+        for process_name in ("gzserver", "gzclient"):
+            try:
+                result = subprocess.run(
+                    ["killall", "-9", process_name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            except OSError as exc:
+                self.log(f"执行 killall -9 {process_name} 失败：{exc}", "error")
+                continue
+
+            if result.returncode == 0:
+                self.log(f"已执行：killall -9 {process_name}", "warning")
+            else:
+                self.log(f"未发现运行中的 {process_name}", "info")
+
+    def _force_cleanup_python_records(self, records):
+        for record in records:
+            if not is_python_task(record.get("task_id")):
+                continue
+
+            process = record.get("process")
+            if process and process.poll() is None:
+                try:
+                    process.wait(timeout=0.15)
+                except subprocess.TimeoutExpired:
+                    pass
+                except OSError:
+                    pass
+
+            if self._is_process_record_active(record):
+                kill_count = self._send_signal_to_process_record(record, signal.SIGKILL)
+                if kill_count:
+                    self.log(
+                        f"已强制关闭 Python 脚本：{record.get('filename', '未知脚本')}  ·  目标 {kill_count} 个",
+                        "warning",
+                    )
+
+            if process and process.poll() is None:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+                try:
+                    process.wait(timeout=0.2)
+                except (subprocess.TimeoutExpired, OSError):
+                    pass
 
     def _send_signal_to_process_record(self, record, sig):
         self._refresh_process_record(record)

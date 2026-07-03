@@ -147,6 +147,8 @@ The tower detector publishes:
 /wtb/tower_detector/path            nav_msgs/Path
 /wtb/tower_detector/diameter        std_msgs/Float64
 /wtb/tower_detector/radius          std_msgs/Float64
+/wtb/tower_detector/top_reached     std_msgs/Bool
+/wtb/tower_detector/top_point       geometry_msgs/PointStamped
 ```
 
 It also mirrors the geometry into ROS params under `/wtb/tower_detector/*` and,

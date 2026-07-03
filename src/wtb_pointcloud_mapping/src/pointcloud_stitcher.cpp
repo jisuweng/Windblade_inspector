@@ -124,15 +124,6 @@ std::size_t PointCloudStitcher::globalCloudSize() const
   return global_cloud_ ? global_cloud_->points.size() : 0;
 }
 
-void PointCloudStitcher::clearGlobalCloud()
-{
-  global_cloud_.reset(new pcl::PointCloud<pcl::PointXYZI>);
-  global_cloud_->height = 1;
-  global_cloud_->width = 0;
-  global_cloud_->is_dense = false;
-  frames_since_downsample_ = 0;
-}
-
 void PointCloudStitcher::downsampleGlobalCloud()
 {
   frames_since_downsample_ = 0;

@@ -37,7 +37,6 @@ MappingConfig loadMappingConfig(ros::NodeHandle& nh, ros::NodeHandle& private_nh
 
   readParam(nh, private_nh, "input/cloud_topic", config.input.cloud_topic);
   readParam(nh, private_nh, "input/odom_topic", config.input.odom_topic);
-  readParam(nh, private_nh, "input/cloud_type", config.input.cloud_type);
   readParam(nh, private_nh, "input/use_tf", config.input.use_tf);
   readParam(nh, private_nh, "input/world_frame", config.input.world_frame);
   readParam(nh, private_nh, "input/body_frame", config.input.body_frame);

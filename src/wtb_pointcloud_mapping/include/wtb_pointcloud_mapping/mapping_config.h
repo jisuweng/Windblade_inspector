@@ -13,7 +13,6 @@ struct InputConfig
 {
   std::string cloud_topic = "/livox/lidar_filtered";
   std::string odom_topic = "/iris_0/mavros/vision_odom/odom";
-  std::string cloud_type = "livox_custom";
   bool use_tf = false;
   std::string world_frame = "map";
   std::string body_frame = "base_link";

@@ -9,6 +9,7 @@ devel/
 install/
 logs/
 .catkin_tools/
+pose_records/
 
 # Large ROS bag/data files
 *.bag
@@ -21,6 +22,8 @@ PaviaU_unpacked.zip
 .idea/
 .codemap/
 .claude/
+.codex/
+*.AppImage
 
 # Runtime/cache files
 *.log

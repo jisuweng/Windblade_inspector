@@ -8,8 +8,6 @@
 #include <Eigen/Core>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <ros/time.h>
-
 namespace wtb_pointcloud_mapping
 {
 
@@ -33,9 +31,6 @@ struct VoxelKeyHash
 struct VoxelData
 {
   double log_odds = 0.0;
-  ros::Time last_update;
-  int hit_count = 0;
-  int miss_count = 0;
 };
 
 class OccupancyGrid3D
@@ -64,12 +59,6 @@ public:
                         const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world,
                         double max_ray_length);
 
-  bool isOccupied(const Eigen::Vector3d& p) const;
-
-  bool isFree(const Eigen::Vector3d& p) const;
-
-  bool isUnknown(const Eigen::Vector3d& p) const;
-
   std::vector<Eigen::Vector3d> getOccupiedCenters() const;
 
   std::vector<Eigen::Vector3d> getFreeCenters() const;
@@ -78,28 +67,8 @@ public:
 
   pcl::PointCloud<pcl::PointXYZI>::Ptr getFreeCloud() const;
 
-  std::vector<Eigen::Vector3d> queryOccupiedInSphere(
-      const Eigen::Vector3d& center,
-      double radius) const;
-
-  std::vector<Eigen::Vector3d> queryOccupiedInCylinder(
-      const Eigen::Vector3d& base_center,
-      const Eigen::Vector3d& axis_dir,
-      double radius,
-      double height) const;
-
-  std::vector<Eigen::Vector3d> queryOccupiedInRing(
-      const Eigen::Vector3d& center,
-      const Eigen::Vector3d& normal,
-      double radius,
-      double ring_width,
-      double angle_step_rad) const;
-
-  void clear();
-
   std::size_t size() const;
   std::size_t countOccupied() const;
-  std::size_t countFree() const;
 
 private:
   bool isOccupiedData(const VoxelData& data) const;

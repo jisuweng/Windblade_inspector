@@ -59,10 +59,10 @@ TEST(LivoxConverter, PublishesCroppedPointCloud2AndCroppedLivoxCloud)
   const livox_to_pointcloud2::ConversionResult result = converter.convert(input);
 
   EXPECT_EQ(7U, result.input_count);
-  EXPECT_EQ(3U, result.kept_count);
-  ASSERT_EQ(3U, result.cropped_pointcloud2->width);
-  ASSERT_EQ(3U, result.cropped.point_num);
-  ASSERT_EQ(3U, result.cropped.points.size());
+  EXPECT_EQ(4U, result.kept_count);
+  ASSERT_EQ(4U, result.cropped_pointcloud2->width);
+  ASSERT_EQ(4U, result.cropped.point_num);
+  ASSERT_EQ(4U, result.cropped.points.size());
   EXPECT_TRUE(result.cropped_pointcloud2->is_dense);
   EXPECT_EQ("livox_link", result.cropped_pointcloud2->header.frame_id);
   EXPECT_EQ("livox_link", result.cropped.header.frame_id);
@@ -96,6 +96,25 @@ TEST(LivoxConverter, RangeAffectsBothCroppedOutputsAndFrameOverrideAffectsBoth)
   EXPECT_FLOAT_EQ(2.0F, result.cropped.points[0].x);
 }
 
+TEST(LivoxConverter, CanPublishUncroppedPointCloud2)
+{
+  livox_laser_simulation::CustomMsg input;
+  input.header.frame_id = "livox_link";
+  input.points = { pointAtAngles(0.0, 0.0), pointAtAngles(180.0, 0.0) };
+  input.points[0].reflectivity = 12;
+  input.points[1].reflectivity = 34;
+  input.point_num = input.points.size();
+
+  livox_to_pointcloud2::LivoxConverter converter;
+  const sensor_msgs::PointCloud2::Ptr cloud = converter.toPointCloud2(input);
+
+  ASSERT_TRUE(cloud);
+  EXPECT_EQ(2U, cloud->width);
+  EXPECT_EQ("livox_link", cloud->header.frame_id);
+  EXPECT_FLOAT_EQ(12.0F, readFloat(*cloud, 0, 16));
+  EXPECT_FLOAT_EQ(34.0F, readFloat(*cloud, 1, 16));
+}
+
 TEST(LivoxConverter, CanCropInTiltCompensatedFilterFrameWhilePublishingOriginalPoints)
 {
   constexpr double kPi = 3.14159265358979323846;
@@ -120,6 +139,7 @@ TEST(LivoxConverter, CanCropInTiltCompensatedFilterFrameWhilePublishingOriginalP
 
   livox_to_pointcloud2::FilterConfig config;
   config.vertical_fov_deg = 10.0;
+  config.use_vertical_fov = true;
   config.filter_frame_pitch = pitch;
   livox_to_pointcloud2::LivoxConverter converter(config);
   const livox_to_pointcloud2::ConversionResult result = converter.convert(input);

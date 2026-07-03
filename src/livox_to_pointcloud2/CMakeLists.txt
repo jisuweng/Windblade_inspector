@@ -7,12 +7,13 @@ endif()
 
 find_package(catkin REQUIRED COMPONENTS
   livox_laser_simulation
+  nav_msgs
   roscpp
   sensor_msgs
 )
 
 catkin_package(
-  CATKIN_DEPENDS livox_laser_simulation roscpp sensor_msgs
+  CATKIN_DEPENDS livox_laser_simulation nav_msgs roscpp sensor_msgs
 )
 
 add_compile_options(-Wall -Wextra -Wpedantic)

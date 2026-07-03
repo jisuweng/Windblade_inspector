@@ -25,7 +25,7 @@ struct FilterConfig
   double min_range = 0.0;
   double max_range = std::numeric_limits<double>::infinity();
   bool use_3d_range = false;
-  bool use_vertical_fov = true;
+  bool use_vertical_fov = false;
   double z_min = -std::numeric_limits<double>::infinity();
   double z_max = std::numeric_limits<double>::infinity();
   double x_min = -std::numeric_limits<double>::infinity();
@@ -60,6 +60,18 @@ public:
   const FilterConfig& config() const
   {
     return config_;
+  }
+
+  PointCloud2Ptr toPointCloud2(const livox_laser_simulation::CustomMsg& livox_msg) const
+  {
+    PointCloud2Ptr cloud = createCloud(livox_msg, livox_msg.points.size());
+    std::uint8_t* destination = cloud->data.data();
+    for (const auto& point : livox_msg.points)
+    {
+      writePoint(destination, point);
+      destination += cloud->point_step;
+    }
+    return cloud;
   }
 
   ConversionResult convert(const livox_laser_simulation::CustomMsg& livox_msg) const
