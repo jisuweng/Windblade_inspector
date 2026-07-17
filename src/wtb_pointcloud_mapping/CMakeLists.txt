@@ -9,7 +9,6 @@ find_package(catkin REQUIRED COMPONENTS
   nav_msgs
   std_msgs
   geometry_msgs
-  visualization_msgs
   tf2
   tf2_ros
   tf2_eigen
@@ -29,7 +28,6 @@ catkin_package(
     nav_msgs
     std_msgs
     geometry_msgs
-    visualization_msgs
     tf2
     tf2_ros
     tf2_eigen
@@ -62,10 +60,6 @@ add_executable(initial_pose_frame_node
   src/initial_pose_frame_node.cpp
 )
 
-add_executable(wtb_tower_detector_node
-  src/wtb_tower_detector_node.cpp
-)
-
 add_dependencies(wtb_mapping_core
   ${catkin_EXPORTED_TARGETS}
 )
@@ -75,10 +69,6 @@ add_dependencies(wtb_mapping_node
 )
 
 add_dependencies(initial_pose_frame_node
-  ${catkin_EXPORTED_TARGETS}
-)
-
-add_dependencies(wtb_tower_detector_node
   ${catkin_EXPORTED_TARGETS}
 )
 
@@ -96,7 +86,16 @@ target_link_libraries(initial_pose_frame_node
   ${catkin_LIBRARIES}
 )
 
-target_link_libraries(wtb_tower_detector_node
-  ${catkin_LIBRARIES}
-  ${PCL_LIBRARIES}
+install(TARGETS wtb_mapping_core wtb_mapping_node initial_pose_frame_node
+  ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+install(DIRECTORY include/${PROJECT_NAME}/
+  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
+)
+
+install(DIRECTORY config launch rviz
+  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

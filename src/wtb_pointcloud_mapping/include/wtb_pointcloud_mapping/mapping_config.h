@@ -42,6 +42,9 @@ struct GlobalCloudConfig
 struct OccupancyGridConfig
 {
   bool enable = true;
+  // World-frame cloud after tower removal.  Raw Livox data must never update
+  // the occupancy grid, otherwise the tower becomes a permanent obstacle.
+  std::string filtered_cloud_topic = "/wtb/cloud_without_tower";
   double resolution = 0.20;
   double log_odds_hit = 0.85;
   double log_odds_miss = -0.40;

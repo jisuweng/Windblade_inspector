@@ -7,12 +7,12 @@
   <arg name="map_frame_id" default="map" />
   <arg name="publish_debug_pcl2" default="true" />
   <arg name="publish_map_pcl2" default="true" />
-  <arg name="horizontal_fov_deg" default="80.0" />
-  <arg name="vertical_fov_deg" default="80.0" />
+  <arg name="horizontal_fov_deg" default="50.0" />
+  <arg name="vertical_fov_deg" default="35.0" />
   <arg name="min_range" default="0.0" />
   <arg name="max_range" default="-1.0" />
   <arg name="use_3d_range" default="false" />
-  <arg name="use_vertical_fov" default="false" />
+  <arg name="use_vertical_fov" default="true" />
   <arg name="z_min" default="-1000000000.0" />
   <arg name="z_max" default="1000000000.0" />
   <arg name="x_min" default="-1000000000.0" />

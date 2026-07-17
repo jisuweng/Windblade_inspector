@@ -70,27 +70,38 @@ MappingUpdate MappingPipeline::process(
     }
   }
 
-  if (occupancy_enable_)
+  update.debug.global_cloud_points = stitcher_.globalCloudSize();
+  update.debug.occupancy_voxels = occupancy_grid_.size();
+  update.debug.occupied_voxels = occupancy_grid_.countOccupied();
+  return update;
+}
+
+MappingUpdate MappingPipeline::processFilteredOccupancy(
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world,
+    const Eigen::Vector3d& sensor_origin_world,
+    const ros::Time& now)
+{
+  MappingUpdate update;
+  update.debug.world_points = cloud_world ? cloud_world->points.size() : 0;
+  if (!occupancy_enable_ || !cloud_world)
   {
-    occupancy_grid_.updatePointCloud(
-        T_map_lidar.translation(), update.current_cloud_world, occupancy_max_ray_length_);
-
-    if (shouldPublish(now, last_occupied_publish_time_, occupancy_publish_period_))
-    {
-      update.occupied_cloud = occupancy_grid_.getOccupiedCloud();
-      update.publish_occupied_cloud = true;
-      last_occupied_publish_time_ = now;
-    }
-
-    if (publish_free_cloud_ &&
-        shouldPublish(now, last_free_publish_time_, occupancy_publish_period_))
-    {
-      update.free_cloud = occupancy_grid_.getFreeCloud();
-      update.publish_free_cloud = true;
-      last_free_publish_time_ = now;
-    }
+    return update;
   }
 
+  occupancy_grid_.updatePointCloud(sensor_origin_world, cloud_world, occupancy_max_ray_length_);
+  if (shouldPublish(now, last_occupied_publish_time_, occupancy_publish_period_))
+  {
+    update.occupied_cloud = occupancy_grid_.getOccupiedCloud();
+    update.publish_occupied_cloud = true;
+    last_occupied_publish_time_ = now;
+  }
+  if (publish_free_cloud_ &&
+      shouldPublish(now, last_free_publish_time_, occupancy_publish_period_))
+  {
+    update.free_cloud = occupancy_grid_.getFreeCloud();
+    update.publish_free_cloud = true;
+    last_free_publish_time_ = now;
+  }
   update.debug.global_cloud_points = stitcher_.globalCloudSize();
   update.debug.occupancy_voxels = occupancy_grid_.size();
   update.debug.occupied_voxels = occupancy_grid_.countOccupied();

@@ -28,7 +28,7 @@
 #include <visualization_msgs/Marker.h>
 #include <visualization_msgs/MarkerArray.h>
 
-namespace wtb_pointcloud_mapping
+namespace wtb_control_point_generator
 {
 namespace
 {
@@ -127,9 +127,11 @@ struct TowerDetectorConfig
   int min_line_inliers = 30;
   int min_points = 30;
   int max_sample_points = 3000;
-  int top_reject_count_threshold = 3;
-  int top_min_control_points = 3;
+  int top_reject_count_threshold = 10;
+  int top_min_control_points = 5;
   double top_min_height_gain = 10.0;
+  double top_observed_height_proximity = 1.0;
+  double top_candidate_min_tilt_deg = 30.0;
   double radius_min = 0.1;
   double radius_max = 10.0;
   double marker_cylinder_diameter = 0.6;
@@ -175,6 +177,10 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
   readParam(nh, private_nh, "top_reject_count_threshold", config.top_reject_count_threshold);
   readParam(nh, private_nh, "top_min_control_points", config.top_min_control_points);
   readParam(nh, private_nh, "top_min_height_gain", config.top_min_height_gain);
+  readParam(nh, private_nh, "top_observed_height_proximity",
+            config.top_observed_height_proximity);
+  readParam(nh, private_nh, "top_candidate_min_tilt_deg",
+            config.top_candidate_min_tilt_deg);
   readParam(nh, private_nh, "radius_min", config.radius_min);
   readParam(nh, private_nh, "radius_max", config.radius_max);
   readParam(nh, private_nh, "marker_cylinder_diameter", config.marker_cylinder_diameter);
@@ -200,6 +206,12 @@ TowerDetectorConfig loadConfig(const ros::NodeHandle& nh,
   config.top_reject_count_threshold = std::max(1, config.top_reject_count_threshold);
   config.top_min_control_points = std::max(1, config.top_min_control_points);
   config.top_min_height_gain = std::max(0.0, config.top_min_height_gain);
+  config.top_observed_height_proximity =
+      std::max(0.0, config.top_observed_height_proximity);
+  config.top_candidate_min_tilt_deg =
+      clamp(config.top_candidate_min_tilt_deg,
+            config.vertical_angle_max_deg,
+            90.0);
   config.marker_cylinder_diameter = std::max(0.01, config.marker_cylinder_diameter);
   config.control_point_min_spacing = std::max(0.0, config.control_point_min_spacing);
   config.tower_center_smoothing_alpha = clamp(config.tower_center_smoothing_alpha, 0.0, 1.0);
@@ -332,14 +344,14 @@ private:
       std::ostringstream ss;
       ss << "filtered points too few: " << points.size()
          << " < " << config_.min_points;
-      handleRejectedEstimate(ss.str(), msg->header.stamp, odomPosition(odom));
+      handleRejectedEstimate(ss.str(), msg->header.stamp, odomPosition(odom), true);
       return;
     }
 
     const LineFitResult line = fitLineRansac(points);
     if (!line.valid)
     {
-      handleRejectedEstimate(line.reject_reason, msg->header.stamp, odomPosition(odom));
+      handleRejectedEstimate(line.reject_reason, msg->header.stamp, odomPosition(odom), true);
       return;
     }
 
@@ -348,7 +360,15 @@ private:
       std::ostringstream ss;
       ss << "line tilt too large: " << line.vertical_angle_deg
          << " deg > " << config_.vertical_angle_max_deg << " deg";
-      handleRejectedEstimate(ss.str(), msg->header.stamp, odomPosition(odom));
+      // Small tilt excursions are common as the scan window moves along a
+      // tapered tower. Only a clearly non-vertical structure may contribute
+      // evidence for the nacelle/blade region.
+      const bool top_candidate =
+          line.vertical_angle_deg >= config_.top_candidate_min_tilt_deg;
+      handleRejectedEstimate(ss.str(),
+                             msg->header.stamp,
+                             odomPosition(odom),
+                             top_candidate);
       return;
     }
 
@@ -683,7 +703,7 @@ private:
            << inlier_center.y() << ")"
            << ", tower_center=(" << tower_center_.x() << ","
            << tower_center_.y() << ")";
-        handleRejectedEstimate(ss.str(), stamp, drone_position);
+        handleRejectedEstimate(ss.str(), stamp, drone_position, true);
         return;
       }
     }
@@ -727,7 +747,7 @@ private:
          << center_candidate.y() << ")"
          << ", tower_center=(" << tower_center_.x() << ","
          << tower_center_.y() << ")";
-      handleRejectedEstimate(ss.str(), stamp, drone_position);
+      handleRejectedEstimate(ss.str(), stamp, drone_position, false);
       return;
     }
 
@@ -780,15 +800,12 @@ private:
       return Eigen::Vector3d(ref_x_, ref_y_, ref_z_max_);
     }
 
-    double top_z = ref_z_max_;
-    if (has_last_control_point_)
-    {
-      top_z = std::max(top_z, last_control_point_.z());
-    }
-    return pointOnTowerAxisAtZ(top_z);
+    // The top estimate must come from observed tower geometry. A fallback
+    // control point follows the drone and must never move the tower top.
+    return pointOnTowerAxisAtZ(ref_z_max_);
   }
 
-  bool topReachGateSatisfied() const
+  bool topReachGateSatisfied(const Eigen::Vector3d& drone_position) const
   {
     if (!has_tower_axis_ || !has_last_control_point_ || control_points_.empty())
     {
@@ -798,16 +815,25 @@ private:
     {
       return false;
     }
-    const double height_gain = topPointEstimate().z() - control_points_.front().z();
-    return height_gain >= config_.top_min_height_gain;
+    const double height_gain = ref_z_max_ - control_points_.front().z();
+    if (height_gain < config_.top_min_height_gain)
+    {
+      return false;
+    }
+
+    // A rejected fit cannot mean "top" while valid tower geometry has already
+    // been observed well above the aircraft.
+    return drone_position.z() + config_.top_observed_height_proximity >= ref_z_max_;
   }
 
   void handleRejectedEstimate(const std::string& reason,
                               const ros::Time& stamp,
-                              const Eigen::Vector3d& drone_position)
+                              const Eigen::Vector3d& drone_position,
+                              bool top_candidate_evidence)
   {
-    const bool top_gate_satisfied = topReachGateSatisfied();
-    if (top_gate_satisfied)
+    const bool top_gate_satisfied = topReachGateSatisfied(drone_position);
+    const bool top_candidate = top_gate_satisfied && top_candidate_evidence;
+    if (top_candidate)
     {
       ++consecutive_rejects_;
     }
@@ -819,25 +845,57 @@ private:
     if (consecutive_rejects_ >= config_.top_reject_count_threshold)
     {
       top_reached_ = true;
+      trimControlHistoryAtObservedTop(stamp);
       publishTopPoint(stamp);
+      if (config_.publish_markers)
+      {
+        publishMarkers(topPointEstimate(), stamp);
+      }
     }
 
     publishTopReached(top_reached_);
 
-    if (has_tower_axis_ && !top_reached_ && !top_gate_satisfied)
+    // Keep downstream control alive through transient failures and throughout
+    // top confirmation by using the already locked vertical tower axis.
+    if (has_tower_axis_ && !top_reached_)
     {
-      const Eigen::Vector3d control_point = controlPointForDrone(drone_position);
+      Eigen::Vector3d control_point = controlPointForDrone(drone_position);
+      if (top_candidate)
+      {
+        // Keep the topic alive while confirming the top, but never create a
+        // provisional control point above observed tower geometry.
+        control_point.z() = std::min(control_point.z(), ref_z_max_);
+      }
       ref_x_ = tower_center_.x();
       ref_y_ = tower_center_.y();
       last_control_point_ = control_point;
       has_last_control_point_ = true;
-      recordControlPoint(control_point);
       publishParams(control_point);
-      publishEstimate(control_point, pcl::PointCloud<pcl::PointXYZI>::Ptr(), stamp);
+      if (top_candidate)
+      {
+        // Candidate points are transient keep-alive outputs. Do not append
+        // them to the persistent control history or nav_msgs/Path.
+        publishControlPoint(control_point, stamp);
+        if (config_.publish_markers)
+        {
+          publishMarkers(control_point, stamp);
+        }
+      }
+      else
+      {
+        recordControlPoint(control_point);
+        publishEstimate(control_point, pcl::PointCloud<pcl::PointXYZI>::Ptr(), stamp);
+      }
 
       std::ostringstream fallback_ss;
       fallback_ss << reason
                   << ", using_stable_axis=true"
+                  << ", top_candidate_evidence="
+                  << (top_candidate_evidence ? "true" : "false")
+                  << ", top_gate_satisfied="
+                  << (top_gate_satisfied ? "true" : "false")
+                  << ", history_frozen="
+                  << (top_candidate ? "true" : "false")
                   << ", consecutive_rejects=" << consecutive_rejects_
                   << "/" << config_.top_reject_count_threshold
                   << ", control_point=(" << control_point.x() << ","
@@ -853,6 +911,8 @@ private:
     ss << reason
        << ", consecutive_rejects=" << consecutive_rejects_
        << "/" << config_.top_reject_count_threshold
+       << ", top_candidate_evidence="
+       << (top_candidate_evidence ? "true" : "false")
        << ", top_gate_satisfied=" << (top_gate_satisfied ? "true" : "false")
        << ", top_reached=" << (top_reached_ ? "true" : "false");
     if (top_reached_)
@@ -880,6 +940,31 @@ private:
       control_points_.erase(control_points_.begin(),
                             control_points_.begin() + static_cast<long>(erase_count));
     }
+  }
+
+  void trimControlHistoryAtObservedTop(const ros::Time& stamp)
+  {
+    const double top_z = ref_z_max_;
+    constexpr double kHeightEpsilon = 1e-3;
+
+    control_points_.erase(
+        std::remove_if(control_points_.begin(),
+                       control_points_.end(),
+                       [top_z](const Eigen::Vector3d& point) {
+                         return point.z() > top_z + kHeightEpsilon;
+                       }),
+        control_points_.end());
+
+    tower_path_.poses.erase(
+        std::remove_if(tower_path_.poses.begin(),
+                       tower_path_.poses.end(),
+                       [top_z](const geometry_msgs::PoseStamped& pose) {
+                         return pose.pose.position.z > top_z + kHeightEpsilon;
+                       }),
+        tower_path_.poses.end());
+    tower_path_.header.frame_id = config_.world_frame;
+    tower_path_.header.stamp = stamp;
+    path_pub_.publish(tower_path_);
   }
 
   void publishEstimate(const Eigen::Vector3d& control_point,
@@ -1003,9 +1088,9 @@ private:
     visualization_msgs::Marker control =
         makeMarker("tower_control_point", 0, visualization_msgs::Marker::SPHERE, stamp);
     control.pose.position = toPointMsg(control_point);
-    control.scale.x = 0.35;
-    control.scale.y = 0.35;
-    control.scale.z = 0.35;
+    control.scale.x = 0.9;
+    control.scale.y = 0.9;
+    control.scale.z = 0.9;
     control.color = color(1.0, 0.75, 0.05, 1.0);
     array.markers.push_back(control);
 
@@ -1061,14 +1146,14 @@ private:
     {
       visualization_msgs::Marker history =
           makeMarker("tower_control_history", 0, visualization_msgs::Marker::SPHERE_LIST, stamp);
-      history.scale.x = 0.18;
-      history.scale.y = 0.18;
-      history.scale.z = 0.18;
+      history.scale.x = 0.75;
+      history.scale.y = 0.75;
+      history.scale.z = 0.75;
       history.color = color(0.0, 1.0, 0.35, 1.0);
 
       visualization_msgs::Marker history_line =
           makeMarker("tower_control_history", 1, visualization_msgs::Marker::LINE_STRIP, stamp);
-      history_line.scale.x = 0.04;
+      history_line.scale.x = 0.08;
       history_line.color = color(0.0, 1.0, 0.35, 0.9);
 
       for (const Eigen::Vector3d& point : control_points_)
@@ -1195,12 +1280,12 @@ private:
   nav_msgs::Path tower_path_;
 };
 
-}  // namespace wtb_pointcloud_mapping
+}  // namespace wtb_control_point_generator
 
 int main(int argc, char** argv)
 {
   ros::init(argc, argv, "wtb_tower_detector_node");
-  wtb_pointcloud_mapping::WTBTowerDetectorNode node;
+  wtb_control_point_generator::WTBTowerDetectorNode node;
   ros::spin();
   return 0;
 }

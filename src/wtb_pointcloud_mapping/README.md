@@ -69,14 +69,24 @@ This workspace vendors a `livox_laser_simulation` package that defines `CustomMs
 
 ## Launch
 
+Start mapping only:
+
 ```bash
 roslaunch wtb_pointcloud_mapping wtb_mapping.launch
 ```
 
-The launch file starts RViz by default with `rviz/wtb_mapping.rviz`. To run the mapper without RViz:
+This command no longer starts tower control-point generation. It starts the
+mapping-specific RViz config by default. To run the mapper without RViz:
 
 ```bash
 roslaunch wtb_pointcloud_mapping wtb_mapping.launch use_rviz:=false
+```
+
+Start mapping and control-point generation together through the launch-only
+bringup package:
+
+```bash
+roslaunch wtb_inspection_bringup wtb_inspection.launch
 ```
 
 The mapper has a single point-cloud subscription:
@@ -127,37 +137,16 @@ The node publishes:
 
 All output point clouds use `header.frame_id = world_frame`, which defaults to `map`.
 
-`wtb_mapping.launch` also starts `wtb_tower_detector_node` by default. It consumes
-`/wtb/current_cloud_world` and `/wtb/odom`; the point-cloud stitching and occupancy
-pipeline remain unchanged. To disable it:
-
-```bash
-roslaunch wtb_pointcloud_mapping wtb_mapping.launch use_tower_detector:=false
-```
-
-The tower detector publishes:
-
-```text
-/wtb/tower_detector/status          std_msgs/String
-/wtb/tower_detector/control_point   geometry_msgs/PointStamped
-/wtb/tower_detector/control_pose    geometry_msgs/PoseStamped
-/wtb/tower_detector/axis_direction  geometry_msgs/Vector3Stamped
-/wtb/tower_detector/markers         visualization_msgs/MarkerArray
-/wtb/tower_detector/inlier_cloud    sensor_msgs/PointCloud2
-/wtb/tower_detector/path            nav_msgs/Path
-/wtb/tower_detector/diameter        std_msgs/Float64
-/wtb/tower_detector/radius          std_msgs/Float64
-/wtb/tower_detector/top_reached     std_msgs/Bool
-/wtb/tower_detector/top_point       geometry_msgs/PointStamped
-```
-
-It also mirrors the geometry into ROS params under `/wtb/tower_detector/*` and,
-by default, `/tower/*` for compatibility with older `tower_detector.py` consumers.
+Tower geometry and control-point generation now live in the independent
+`wtb_control_point_generator` package. The only runtime connection is through
+`/wtb/current_cloud_world` and `/wtb/odom`; this package does not link or launch
+the detector.
 
 ## RViz
 
-The launch file opens RViz automatically with `rviz/wtb_mapping.rviz`. If you open
-RViz manually, use:
+The launch file opens RViz automatically with `rviz/mapping_only.rviz`. The
+combined mapping/detector/filter view lives in `wtb_inspection_bringup`. If you
+open RViz manually, use:
 
 ```text
 Fixed Frame: map

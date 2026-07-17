@@ -62,6 +62,8 @@ MappingConfig loadMappingConfig(ros::NodeHandle& nh, ros::NodeHandle& private_nh
   readParam(nh, private_nh, "global_cloud/max_points", config.global_cloud.max_points);
 
   readParam(nh, private_nh, "occupancy_grid/enable", config.occupancy_grid.enable);
+  readParam(nh, private_nh, "occupancy_grid/filtered_cloud_topic",
+            config.occupancy_grid.filtered_cloud_topic);
   readParam(nh, private_nh, "occupancy_grid/resolution", config.occupancy_grid.resolution);
   readParam(nh, private_nh, "occupancy_grid/log_odds_hit",
             config.occupancy_grid.log_odds_hit);

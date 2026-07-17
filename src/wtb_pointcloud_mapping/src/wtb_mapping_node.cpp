@@ -6,6 +6,7 @@
 
 #include <geometry_msgs/PoseStamped.h>
 #include <geometry_msgs/TransformStamped.h>
+#include <pcl_conversions/pcl_conversions.h>
 #include <std_msgs/String.h>
 #include <tf2_eigen/tf2_eigen.h>
 
@@ -45,6 +46,12 @@ void WTBMappingNode::initializeRos()
 {
   cloud_sub_ =
       nh_.subscribe(config_.input.cloud_topic, 5, &WTBMappingNode::cloudCallback, this);
+  if (config_.occupancy_grid.enable)
+  {
+    filtered_occupancy_sub_ = nh_.subscribe(
+        config_.occupancy_grid.filtered_cloud_topic, 5,
+        &WTBMappingNode::filteredOccupancyCallback, this);
+  }
   odom_sub_ =
       nh_.subscribe(config_.input.odom_topic, 20, &WTBMappingNode::odomCallback, this);
 
@@ -65,6 +72,11 @@ void WTBMappingNode::initializeRos()
 
   ROS_INFO_STREAM("[WTBMapping] subscribing cloud: " << config_.input.cloud_topic);
   ROS_INFO_STREAM("[WTBMapping] subscribing odom: " << config_.input.odom_topic);
+  if (config_.occupancy_grid.enable)
+  {
+    ROS_INFO_STREAM("[WTBMapping] occupancy input (tower removed): "
+                    << config_.occupancy_grid.filtered_cloud_topic);
+  }
   if (config_.path.enable)
   {
     ROS_INFO_STREAM("[WTBMapping] publishing UAV path: " << config_.path.topic
@@ -121,6 +133,44 @@ void WTBMappingNode::cloudCallback(const livox_laser_simulation::CustomMsgConstP
 
   const double processing_ms = (ros::WallTime::now() - start_time).toSec() * 1000.0;
   publishDebugInfo(update.debug, time_diff, processing_ms);
+}
+
+void WTBMappingNode::filteredOccupancyCallback(const sensor_msgs::PointCloud2ConstPtr& msg)
+{
+  if (!msg || !config_.occupancy_grid.enable)
+  {
+    return;
+  }
+  if (!msg->header.frame_id.empty() && msg->header.frame_id != config_.input.world_frame)
+  {
+    ROS_WARN_THROTTLE(1.0,
+                      "[WTBMapping] filtered occupancy cloud frame %s is not world frame %s",
+                      msg->header.frame_id.c_str(), config_.input.world_frame.c_str());
+    return;
+  }
+
+  nav_msgs::Odometry odom;
+  if (!getLatestOdom(odom))
+  {
+    return;
+  }
+  double time_diff = 0.0;
+  if (!acceptTimeDiff(msg->header.stamp, odom.header.stamp, time_diff))
+  {
+    return;
+  }
+
+  Eigen::Isometry3d T_body_lidar = T_body_lidar_;
+  if (config_.input.use_tf && !lookupBodyToLidarTransform(msg->header.stamp, T_body_lidar))
+  {
+    return;
+  }
+  pcl::PointCloud<pcl::PointXYZI>::Ptr cloud_world(new pcl::PointCloud<pcl::PointXYZI>);
+  pcl::fromROSMsg(*msg, *cloud_world);
+  const Eigen::Vector3d sensor_origin = (odomToTransform(odom) * T_body_lidar).translation();
+  const MappingUpdate update = pipeline_.processFilteredOccupancy(
+      cloud_world, sensor_origin, ros::Time::now());
+  publishOccupancyUpdate(update, msg->header.stamp);
 }
 
 bool WTBMappingNode::getLatestOdom(nav_msgs::Odometry& odom) const
@@ -187,12 +237,15 @@ void WTBMappingNode::publishMappingUpdate(const MappingUpdate& update, const ros
         cloudToRosMsg(update.global_cloud, config_.input.world_frame, stamp));
   }
 
+}
+
+void WTBMappingNode::publishOccupancyUpdate(const MappingUpdate& update, const ros::Time& stamp)
+{
   if (update.publish_occupied_cloud)
   {
     occupied_cloud_pub_.publish(
         cloudToRosMsg(update.occupied_cloud, config_.input.world_frame, stamp));
   }
-
   if (update.publish_free_cloud)
   {
     free_cloud_pub_.publish(

@@ -1,9 +1,8 @@
 <launch>
   <arg name="config_file" default="$(find wtb_pointcloud_mapping)/config/mapping.yaml" />
   <arg name="use_initial_pose_frame" default="true" />
-  <arg name="use_tower_detector" default="true" />
   <arg name="use_rviz" default="true" />
-  <arg name="rviz_config" default="$(find wtb_pointcloud_mapping)/rviz/wtb_mapping.rviz" />
+  <arg name="rviz_config" default="$(find wtb_pointcloud_mapping)/rviz/mapping_only.rviz" />
 
   <rosparam file="$(arg config_file)" command="load" />
 
@@ -16,12 +15,6 @@
   <node pkg="wtb_pointcloud_mapping"
         type="wtb_mapping_node"
         name="wtb_mapping_node"
-        output="screen" />
-
-  <node if="$(arg use_tower_detector)"
-        pkg="wtb_pointcloud_mapping"
-        type="wtb_tower_detector_node"
-        name="wtb_tower_detector"
         output="screen" />
 
   <node if="$(arg use_rviz)"

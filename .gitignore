@@ -12,6 +12,7 @@ logs/
 pose_records/
 
 # Large ROS bag/data files
+support/
 *.bag
 *.bag.active
 support/bag/

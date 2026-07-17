@@ -10,6 +10,7 @@
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
 #include <ros/ros.h>
+#include <sensor_msgs/PointCloud2.h>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
@@ -28,6 +29,7 @@ private:
   void initializeRos();
 
   void cloudCallback(const livox_laser_simulation::CustomMsgConstPtr& msg);
+  void filteredOccupancyCallback(const sensor_msgs::PointCloud2ConstPtr& msg);
   void odomCallback(const nav_msgs::OdometryConstPtr& msg);
 
   bool getLatestOdom(nav_msgs::Odometry& odom) const;
@@ -37,6 +39,7 @@ private:
   bool lookupBodyToLidarTransform(const ros::Time& stamp,
                                   Eigen::Isometry3d& T_body_lidar) const;
   void publishMappingUpdate(const MappingUpdate& update, const ros::Time& stamp);
+  void publishOccupancyUpdate(const MappingUpdate& update, const ros::Time& stamp);
   void updateAndPublishPath(const nav_msgs::Odometry& odom);
 
   void publishDebugInfo(const MappingDebugStats& stats,
@@ -50,6 +53,7 @@ private:
   tf2_ros::TransformListener tf_listener_;
 
   ros::Subscriber cloud_sub_;
+  ros::Subscriber filtered_occupancy_sub_;
   ros::Subscriber odom_sub_;
 
   ros::Publisher current_cloud_pub_;

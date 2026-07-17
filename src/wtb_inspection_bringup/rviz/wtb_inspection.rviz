@@ -15,8 +15,13 @@ Panels:
         - /WTB Tower Path1
         - /Odometry1
         - /UAV Path1
+        - /Cluster Climb Stop Geometry1
+        - /PointStamped2
+        - /PointCloud21
+        - /MarkerArray1
+        - /PointCloud22
       Splitter Ratio: 0.5
-    Tree Height: 1628
+    Tree Height: 1772
 Preferences:
   PromptSaveOnExit: false
 Toolbars:
@@ -71,7 +76,7 @@ Visualization Manager:
       Color: 255; 255; 255
       Color Transformer: Intensity
       Decay Time: 0
-      Enabled: false
+      Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Min Color: 0; 0; 0
@@ -86,12 +91,12 @@ Visualization Manager:
       Unreliable: false
       Use Fixed Frame: true
       Use rainbow: true
-      Value: false
+      Value: true
     - Alpha: 0.6499999761581421
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 6.315698146820068
-        Min Value: -0.1656302958726883
+        Max Value: 27.77513885498047
+        Min Value: 18.561853408813477
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -110,7 +115,7 @@ Visualization Manager:
       Size (Pixels): 2
       Size (m): 0.03999999910593033
       Style: Points
-      Topic: /wtb/global_cloud
+      Topic: /wtb/current_cloud_world
       Unreliable: false
       Use Fixed Frame: true
       Use rainbow: true
@@ -155,7 +160,7 @@ Visualization Manager:
       Color: 120; 180; 255
       Color Transformer: FlatColor
       Decay Time: 0
-      Enabled: false
+      Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Min Color: 0; 0; 0
@@ -170,7 +175,7 @@ Visualization Manager:
       Unreliable: false
       Use Fixed Frame: true
       Use rainbow: false
-      Value: false
+      Value: true
     - Class: rviz/MarkerArray
       Enabled: false
       Marker Topic: /wtb/tower_detector/markers
@@ -222,7 +227,7 @@ Visualization Manager:
       Buffer Length: 1
       Class: rviz/Path
       Color: 0; 255; 90
-      Enabled: false
+      Enabled: true
       Head Diameter: 0.30000001192092896
       Head Length: 0.20000000298023224
       Length: 0.30000001192092896
@@ -239,9 +244,9 @@ Visualization Manager:
       Radius: 0.029999999329447746
       Shaft Diameter: 0.10000000149011612
       Shaft Length: 0.10000000149011612
-      Topic: /wtb/tower_detector/path
+      Topic: /iris_0/mavros/setpoint_trajectory/desired
       Unreliable: false
-      Value: false
+      Value: true
     - Angle Tolerance: 0.10000000149011612
       Class: rviz/Odometry
       Covariance:
@@ -301,6 +306,165 @@ Visualization Manager:
       Topic: /wtb/uav_path
       Unreliable: false
       Value: true
+    - Alpha: 1
+      Class: rviz/PointStamped
+      Color: 204; 41; 204
+      Enabled: true
+      History Length: 1
+      Name: PointStamped
+      Queue Size: 10
+      Radius: 0.20000000298023224
+      Topic: /wtb/tower_detector/top_point
+      Unreliable: false
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz/PointCloud2
+      Color: 50; 255; 100
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Min Color: 0; 0; 0
+      Name: Automatic Tower-Free Cloud
+      Position Transformer: XYZ
+      Queue Size: 10
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.05000000074505806
+      Style: Flat Squares
+      Topic: /wtb/cloud_without_tower
+      Unreliable: false
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz/PointCloud2
+      Color: 255; 50; 50
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Min Color: 0; 0; 0
+      Name: Removed Tower Cloud
+      Position Transformer: XYZ
+      Queue Size: 10
+      Selectable: true
+      Size (Pixels): 4
+      Size (m): 0.05000000074505806
+      Style: Flat Squares
+      Topic: /wtb/removed_tower_cloud
+      Unreliable: false
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Marker Topic: /wtb/tower_profile/markers
+      Name: Automatic Tower Profile
+      Namespaces:
+        tower_profile_axis: true
+        tower_profile_rings: true
+      Queue Size: 100
+      Value: true
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Marker Topic: /wtb/climb_stop/markers
+      Name: Cluster Climb Stop Geometry
+      Namespaces:
+        cluster_climb_stop: true
+      Queue Size: 100
+      Value: true
+    - Alpha: 1
+      Class: rviz/PointStamped
+      Color: 204; 41; 204
+      Enabled: true
+      History Length: 1
+      Name: PointStamped
+      Queue Size: 10
+      Radius: 0.20000000298023224
+      Topic: /wtb/blade_plane/centroid
+      Unreliable: false
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 88.69964599609375
+        Min Value: 77.30499267578125
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz/PointCloud2
+      Color: 59; 242; 242
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Min Color: 0; 0; 0
+      Name: PointCloud2
+      Position Transformer: XYZ
+      Queue Size: 10
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.05000000074505806
+      Style: Flat Squares
+      Topic: /wtb/blade_plane/valid_blade_cloud
+      Unreliable: false
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Marker Topic: /wtb/blade_plane/markers
+      Name: MarkerArray
+      Namespaces:
+        {}
+      Queue Size: 100
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 92.9000015258789
+        Min Value: -0.5
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz/PointCloud2
+      Color: 59; 242; 242
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Min Color: 0; 0; 0
+      Name: PointCloud2
+      Position Transformer: XYZ
+      Queue Size: 10
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.10000000149011612
+      Style: Flat Squares
+      Topic: /wtb/occupied_cloud
+      Unreliable: false
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 28; 30; 34
@@ -329,7 +493,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz/Orbit
-      Distance: 97.75078582763672
+      Distance: 109.49681091308594
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -337,25 +501,25 @@ Visualization Manager:
         Value: false
       Field of View: 0.7853981852531433
       Focal Point:
-        X: 10.854799270629883
-        Y: -2.9819536209106445
-        Z: 32.58018493652344
+        X: 2.146740674972534
+        Y: 17.096721649169922
+        Z: 25.089738845825195
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.3552033007144928
+      Pitch: 0.09520241618156433
       Target Frame: <Fixed Frame>
-      Yaw: 4.839395046234131
+      Yaw: 4.279198169708252
     Saved: ~
 Window Geometry:
   Displays:
-    collapsed: true
-  Height: 2032
-  Hide Left Dock: true
+    collapsed: false
+  Height: 2176
+  Hide Left Dock: false
   Hide Right Dock: false
-  QMainWindow State: 000000ff00000000fd0000000100000000000001f700000754fc0200000001fb000000100044006900730070006c006100790073000000006e000007540000018200ffffff000007380000075400000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
-  Width: 1848
-  X: 1992
+  QMainWindow State: 000000ff00000000fd0000000100000000000001f7000007e4fc0200000001fb000000100044006900730070006c006100790073010000006e000007e40000018200ffffff00000d4d000007e400000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Width: 3920
+  X: 176
   Y: 54

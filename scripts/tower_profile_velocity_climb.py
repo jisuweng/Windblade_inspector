@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+
+"""Climb while holding distance to the first fitted surface in front of the UAV.
+
+No tower control point is used.  The helper normally fits a local plane from
+/wtb/current_cloud_world, so the target naturally changes from tower skin to
+blade or hub skin.  The tower-profile reference is only a fallback when no
+front plane can be fitted.
+"""
+
+import argparse
+import math
+
+import numpy as np
+import rospy
+from geometry_msgs.msg import PointStamped, Twist
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import PointCloud2
+import sensor_msgs.point_cloud2 as pc2
+from std_msgs.msg import Bool
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--vehicle", default="iris_0")
+    parser.add_argument("--odom-topic", default="/wtb/odom")
+    parser.add_argument("--profile-reference-topic", default="/wtb/tower_profile/reference")
+    parser.add_argument("--front-cloud-topic", default="/wtb/current_cloud_world")
+    parser.add_argument("--stop-topic", default="/wtb/climb/stop",
+                        help="Bool trigger that stops only vertical climbing.")
+    parser.add_argument("--ignore-stop-signal", action="store_true",
+                        help="Keep climbing even when --stop-topic becomes true.")
+    parser.add_argument("--vel-topic", default=None)
+    parser.add_argument("--frame", choices=("auto", "enu", "flu"), default="auto")
+    parser.add_argument("--rate", type=float, default=30.0)
+
+    parser.add_argument("--front-plane-enabled", dest="front_plane_enabled", action="store_true",
+                        default=True,
+                        help="Control distance to the nearest valid surface in front of the UAV.")
+    parser.add_argument("--no-front-plane", dest="front_plane_enabled", action="store_false")
+    parser.add_argument("--front-min-range", type=float, default=2.0)
+    parser.add_argument("--front-max-range", type=float, default=40.0)
+    parser.add_argument("--front-half-width", type=float, default=6.0,
+                        help="Horizontal half-width of the forward point-cloud window.")
+    parser.add_argument("--front-z-window", type=float, default=5.0,
+                        help="Vertical half-width of the forward point-cloud window.")
+    parser.add_argument("--front-nearest-slab", type=float, default=1.2,
+                        help="Keep this depth behind the nearest front return for plane fitting.")
+    parser.add_argument("--front-min-points", type=int, default=20)
+    parser.add_argument("--front-min-normal-alignment", type=float, default=0.45,
+                        help="Reject a fitted plane whose normal is too oblique to the viewing direction.")
+
+    parser.add_argument("--surface-distance", type=float, default=15.0,
+                        help="Desired distance from the fitted tower surface, in metres.")
+    parser.add_argument("--distance-deadband", type=float, default=0.25)
+    parser.add_argument("--min-surface-distance", type=float, default=5.0,
+                        help="Stop vertical climbing and move away when closer than this.")
+    parser.add_argument("--kp", type=float, default=0.35)
+    parser.add_argument("--ki", type=float, default=0.0)
+    parser.add_argument("--kd", type=float, default=0.08)
+    parser.add_argument("--integral-limit", type=float, default=3.0)
+    parser.add_argument("--disable-x-hold", action="store_true",
+                        help="Disable world-X hold. Enabled by default for the current map layout.")
+    parser.add_argument("--x-hold-kp", type=float, default=0.25)
+    parser.add_argument("--x-hold-deadband", type=float, default=0.05)
+    parser.add_argument("--max-x-hold-speed", type=float, default=0.25)
+    parser.add_argument("--tangent-kp", type=float, default=0.20,
+                        help="Side-hold gain that keeps the UAV on its initial side of the tower.")
+    parser.add_argument("--max-horizontal-speed", type=float, default=0.5)
+    parser.add_argument("--ascend-speed", type=float, default=1.0)
+    parser.add_argument("--max-vertical-speed", type=float, default=1.0)
+    parser.add_argument("--max-total-speed", type=float, default=1.2)
+    parser.add_argument("--yaw-kp", type=float, default=1.2)
+    parser.add_argument("--max-yaw-rate", type=float, default=0.6)
+    parser.add_argument("--no-yaw-control", action="store_true")
+
+    parser.add_argument("--stale-timeout", type=float, default=1.0)
+    parser.add_argument("--target-height", type=float, default=None)
+    parser.add_argument("--duration", type=float, default=0.0)
+    parser.add_argument("--subscriber-timeout", type=float, default=5.0)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-zero-on-exit", action="store_true")
+    return parser.parse_args()
+
+
+def clamp(value, lower, upper):
+    return max(lower, min(upper, value))
+
+
+def limit_xy(vx, vy, limit):
+    speed = math.hypot(vx, vy)
+    if limit > 0.0 and speed > limit:
+        ratio = limit / speed
+        return vx * ratio, vy * ratio
+    return vx, vy
+
+
+def limit_xyz(vx, vy, vz, limit):
+    speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+    if limit > 0.0 and speed > limit:
+        ratio = limit / speed
+        return vx * ratio, vy * ratio, vz * ratio
+    return vx, vy, vz
+
+
+def yaw_from_quaternion(q):
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                      1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def wrap_angle(angle):
+    while angle > math.pi:
+        angle -= 2.0 * math.pi
+    while angle < -math.pi:
+        angle += 2.0 * math.pi
+    return angle
+
+
+class PID:
+    def __init__(self, kp, ki, kd, integral_limit):
+        self.kp = kp
+        self.ki = ki
+        self.kd = kd
+        self.integral_limit = abs(integral_limit)
+        self.integral = 0.0
+        self.previous_error = None
+
+    def reset(self):
+        self.integral = 0.0
+        self.previous_error = None
+
+    def update(self, error, dt):
+        derivative = 0.0 if dt <= 0.0 or self.previous_error is None else (
+            (error - self.previous_error) / dt)
+        self.integral = clamp(self.integral + error * max(0.0, dt),
+                              -self.integral_limit, self.integral_limit)
+        self.previous_error = error
+        return self.kp * error + self.ki * self.integral + self.kd * derivative
+
+
+class TowerProfileVelocityClimb:
+    def __init__(self, args):
+        self.args = args
+        self.rate = rospy.Rate(args.rate)
+        self.vel_topic = args.vel_topic or "/xtdrone/{}/cmd_vel_enu".format(args.vehicle)
+        self.frame = self.resolve_frame(args.frame, self.vel_topic)
+        self.odom = None
+        self.odom_time = rospy.Time(0)
+        self.reference = None
+        self.reference_time = rospy.Time(0)
+        self.cloud = None
+        self.cloud_time = rospy.Time(0)
+        self.side_unit = None
+        self.x_ref = None
+        self.last_x_hold_error = 0.0
+        self.last_x_hold_velocity = 0.0
+        self.stop_requested = False
+        self.distance_pid = PID(args.kp, args.ki, args.kd, args.integral_limit)
+        self.last_update = None
+
+        self.odom_sub = rospy.Subscriber(args.odom_topic, Odometry, self.odom_cb, queue_size=1)
+        self.reference_sub = rospy.Subscriber(args.profile_reference_topic, PointStamped,
+                                              self.reference_cb, queue_size=1)
+        self.cloud_sub = rospy.Subscriber(args.front_cloud_topic, PointCloud2,
+                                          self.cloud_cb, queue_size=1)
+        self.stop_sub = rospy.Subscriber(args.stop_topic, Bool, self.stop_cb, queue_size=1)
+        self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
+
+    @staticmethod
+    def resolve_frame(frame_arg, vel_topic):
+        if frame_arg != "auto":
+            return frame_arg
+        return "flu" if vel_topic.endswith("_flu") or "/cmd_vel_flu" in vel_topic else "enu"
+
+    def odom_cb(self, msg):
+        self.odom = msg
+        self.odom_time = rospy.Time.now()
+
+    def reference_cb(self, msg):
+        self.reference = msg
+        self.reference_time = rospy.Time.now()
+
+    def cloud_cb(self, msg):
+        self.cloud = msg
+        self.cloud_time = rospy.Time.now()
+
+    def stop_cb(self, msg):
+        if msg.data and not self.stop_requested:
+            rospy.logwarn("Climb stop trigger received; holding horizontal position and yaw")
+        self.stop_requested = bool(msg.data)
+
+    def inputs_fresh(self, now):
+        timeout = max(0.01, self.args.stale_timeout)
+        if self.odom is None:
+            return False
+        if (now - self.odom_time).to_sec() > timeout:
+            rospy.logwarn_throttle(1.0, "Tower-profile climb: odometry is stale")
+            return False
+        cloud_fresh = (self.cloud is not None and
+                       (now - self.cloud_time).to_sec() <= timeout)
+        reference_fresh = (self.reference is not None and
+                           (now - self.reference_time).to_sec() <= timeout)
+        if not cloud_fresh and not reference_fresh:
+            rospy.logwarn_throttle(1.0, "Tower-profile climb: no fresh front cloud or tower model")
+            return False
+        if reference_fresh and self.reference.header.frame_id and self.odom.header.frame_id and (
+                self.reference.header.frame_id != self.odom.header.frame_id):
+            rospy.logerr_throttle(1.0, "Tower-profile climb frame mismatch: odom=%s reference=%s",
+                                  self.odom.header.frame_id, self.reference.header.frame_id)
+            return False
+        return True
+
+    def reference_is_fresh(self, now):
+        if self.reference is None:
+            return False
+        if (now - self.reference_time).to_sec() > max(0.01, self.args.stale_timeout):
+            rospy.logwarn_throttle(1.0, "Tower-profile climb: tower model reference is stale")
+            return False
+        return True
+
+    def wait_for_inputs(self):
+        rospy.loginfo("Waiting for odom: %s", self.args.odom_topic)
+        rospy.loginfo("Front surface cloud: %s", self.args.front_cloud_topic)
+        rospy.loginfo("Tower-model fallback: %s", self.args.profile_reference_topic)
+        while not rospy.is_shutdown():
+            if self.inputs_fresh(rospy.Time.now()):
+                return
+            self.rate.sleep()
+
+    def wait_for_subscriber(self):
+        if self.args.subscriber_timeout <= 0.0 or self.args.dry_run:
+            return
+        start = rospy.Time.now()
+        while not rospy.is_shutdown():
+            if self.vel_pub.get_num_connections() > 0:
+                return
+            if (rospy.Time.now() - start).to_sec() >= self.args.subscriber_timeout:
+                rospy.logwarn("No subscriber on %s; publishing anyway", self.vel_topic)
+                return
+            self.rate.sleep()
+
+    def publish(self, twist):
+        if not self.args.dry_run:
+            self.vel_pub.publish(twist)
+
+    def publish_zero_burst(self):
+        if self.args.dry_run or self.args.no_zero_on_exit:
+            return
+        for _ in range(10):
+            self.vel_pub.publish(Twist())
+            rospy.sleep(0.03)
+
+    def output_xy(self, vx, vy, pose):
+        if self.frame == "enu":
+            return vx, vy
+        yaw = yaw_from_quaternion(pose.orientation)
+        return (math.cos(yaw) * vx + math.sin(yaw) * vy,
+                -math.sin(yaw) * vx + math.cos(yaw) * vy)
+
+    def x_hold_velocity(self, x):
+        """Keep the initial map-X position while Y/front distance is regulated."""
+        self.last_x_hold_error = 0.0
+        self.last_x_hold_velocity = 0.0
+        if self.args.disable_x_hold:
+            return 0.0
+        if self.x_ref is None:
+            self.x_ref = x
+            rospy.loginfo("Tower-profile X hold reference initialized: x_ref=%.3f", self.x_ref)
+            return 0.0
+        error = self.x_ref - x
+        self.last_x_hold_error = error
+        if abs(error) <= abs(self.args.x_hold_deadband):
+            return 0.0
+        velocity = clamp(self.args.x_hold_kp * error,
+                         -abs(self.args.max_x_hold_speed),
+                         abs(self.args.max_x_hold_speed))
+        self.last_x_hold_velocity = velocity
+        return velocity
+
+    def front_plane(self, now, pose):
+        """Fit the first sufficiently broad surface in the current view."""
+        if not self.args.front_plane_enabled or self.cloud is None:
+            return None
+        if (now - self.cloud_time).to_sec() > max(0.01, self.args.stale_timeout):
+            return None
+        if self.cloud.header.frame_id and self.odom.header.frame_id and (
+                self.cloud.header.frame_id != self.odom.header.frame_id):
+            rospy.logerr_throttle(1.0, "Front-cloud frame mismatch: odom=%s cloud=%s",
+                                  self.odom.header.frame_id, self.cloud.header.frame_id)
+            return None
+        try:
+            points = np.asarray(list(pc2.read_points(
+                self.cloud, field_names=("x", "y", "z"), skip_nans=True)), dtype=np.float64)
+        except Exception as exc:
+            rospy.logwarn_throttle(1.0, "Cannot read front cloud: %s", exc)
+            return None
+        if points.ndim != 2 or points.shape[0] < self.args.front_min_points:
+            return None
+
+        yaw = yaw_from_quaternion(pose.orientation)
+        forward = np.asarray((math.cos(yaw), math.sin(yaw), 0.0))
+        lateral = np.asarray((-forward[1], forward[0], 0.0))
+        position = np.asarray((pose.position.x, pose.position.y, pose.position.z))
+        delta = points - position
+        depth = delta.dot(forward)
+        side = np.abs(delta.dot(lateral))
+        vertical = np.abs(delta[:, 2])
+        valid = ((depth >= self.args.front_min_range) &
+                 (depth <= self.args.front_max_range) &
+                 (side <= self.args.front_half_width) &
+                 (vertical <= self.args.front_z_window))
+        candidates = points[valid]
+        candidate_depth = depth[valid]
+        if candidates.shape[0] < self.args.front_min_points:
+            return None
+
+        # Use only the foremost return layer.  This is what changes naturally
+        # from tower skin to blade or hub skin as the UAV climbs.
+        first_depth = float(np.percentile(candidate_depth, 5.0))
+        surface = candidates[candidate_depth <= first_depth + self.args.front_nearest_slab]
+        if surface.shape[0] < self.args.front_min_points:
+            return None
+        centroid = np.mean(surface, axis=0)
+        centered = surface - centroid
+        try:
+            _, _, vectors = np.linalg.svd(centered, full_matrices=False)
+        except np.linalg.LinAlgError:
+            return None
+        normal = vectors[-1]
+        normal_norm = float(np.linalg.norm(normal))
+        if normal_norm < 1e-6:
+            return None
+        normal /= normal_norm
+        to_uav = position - centroid
+        if float(np.dot(normal, to_uav)) < 0.0:
+            normal = -normal
+        alignment = abs(float(np.dot(normal, forward)))
+        horizontal_norm = math.hypot(normal[0], normal[1])
+        if (alignment < self.args.front_min_normal_alignment or horizontal_norm < 0.15):
+            return None
+        distance = abs(float(np.dot(position - centroid, normal)))
+        return centroid, normal, distance, int(surface.shape[0])
+
+    def make_front_plane_command(self, now, pose, plane):
+        centroid, normal, distance, point_count = plane
+        distance_error = self.args.surface_distance - distance
+        dt = 0.0 if self.last_update is None else (now - self.last_update).to_sec()
+        self.last_update = now
+        speed = 0.0 if abs(distance_error) <= abs(self.args.distance_deadband) else (
+            self.distance_pid.update(distance_error, dt))
+        too_close = (self.args.min_surface_distance > 0.0 and
+                     distance <= self.args.min_surface_distance)
+        if too_close:
+            speed = max(abs(speed), abs(self.args.max_horizontal_speed))
+
+        normal_xy = np.asarray((normal[0], normal[1]))
+        normal_xy /= np.linalg.norm(normal_xy)
+        vx = speed * normal_xy[0] + self.x_hold_velocity(pose.position.x)
+        vy = speed * normal_xy[1]
+        vx, vy = limit_xy(vx, vy, abs(self.args.max_horizontal_speed))
+        vz = 0.0 if too_close else clamp(abs(self.args.ascend_speed), 0.0,
+                                         abs(self.args.max_vertical_speed))
+        vx, vy, vz = limit_xyz(vx, vy, vz, abs(self.args.max_total_speed))
+
+        yaw_rate = 0.0
+        if not self.args.no_yaw_control:
+            target_yaw = math.atan2(centroid[1] - pose.position.y,
+                                    centroid[0] - pose.position.x)
+            yaw_error = wrap_angle(target_yaw - yaw_from_quaternion(pose.orientation))
+            yaw_rate = clamp(self.args.yaw_kp * yaw_error,
+                             -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
+        command = Twist()
+        command.linear.x, command.linear.y = self.output_xy(vx, vy, pose)
+        command.linear.z = vz
+        command.angular.z = yaw_rate
+        return command, distance, self.args.surface_distance, distance_error, point_count
+
+    def make_tower_command(self, now):
+        pose = self.odom.pose.pose
+        center_x = self.reference.point.x
+        center_y = self.reference.point.y
+        tower_radius = max(0.0, self.reference.point.z)
+        out_x = pose.position.x - center_x
+        out_y = pose.position.y - center_y
+        centre_distance = math.hypot(out_x, out_y)
+        if centre_distance < 1e-3:
+            rospy.logerr_throttle(1.0, "UAV is at the fitted tower centre; holding position")
+            return Twist(), None, None, None
+
+        radial_x = out_x / centre_distance
+        radial_y = out_y / centre_distance
+        if self.side_unit is None:
+            self.side_unit = (radial_x, radial_y)
+            rospy.loginfo("Tower-profile side reference: (%.3f, %.3f)", radial_x, radial_y)
+
+        surface_distance = max(0.0, centre_distance - tower_radius)
+        distance_error = self.args.surface_distance - surface_distance
+        dt = 0.0 if self.last_update is None else (now - self.last_update).to_sec()
+        self.last_update = now
+        radial_speed = 0.0 if abs(distance_error) <= abs(self.args.distance_deadband) else (
+            self.distance_pid.update(distance_error, dt))
+
+        too_close = (self.args.min_surface_distance > 0.0 and
+                     surface_distance <= self.args.min_surface_distance)
+        if too_close:
+            radial_speed = max(abs(radial_speed), abs(self.args.max_horizontal_speed))
+
+        # Keep the original side of the tower.  This removes tangential drift
+        # while the radial PID controls the requested surface distance.
+        tangent_x = -self.side_unit[1]
+        tangent_y = self.side_unit[0]
+        tangent_error = out_x * tangent_x + out_y * tangent_y
+        tangent_speed = -self.args.tangent_kp * tangent_error
+
+        vx = radial_speed * radial_x + tangent_speed * tangent_x
+        vx += self.x_hold_velocity(pose.position.x)
+        vy = radial_speed * radial_y + tangent_speed * tangent_y
+        vx, vy = limit_xy(vx, vy, abs(self.args.max_horizontal_speed))
+        vz = 0.0 if too_close else clamp(abs(self.args.ascend_speed), 0.0,
+                                         abs(self.args.max_vertical_speed))
+        vx, vy, vz = limit_xyz(vx, vy, vz, abs(self.args.max_total_speed))
+
+        yaw_rate = 0.0
+        if not self.args.no_yaw_control:
+            target_yaw = math.atan2(center_y - pose.position.y, center_x - pose.position.x)
+            yaw_error = wrap_angle(target_yaw - yaw_from_quaternion(pose.orientation))
+            yaw_rate = clamp(self.args.yaw_kp * yaw_error,
+                             -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
+
+        command = Twist()
+        command.linear.x, command.linear.y = self.output_xy(vx, vy, pose)
+        command.linear.z = vz
+        command.angular.z = yaw_rate
+        return command, surface_distance, self.args.surface_distance, distance_error
+
+    def make_command(self, now):
+        pose = self.odom.pose.pose
+        plane = self.front_plane(now, pose)
+        if plane is not None:
+            command, distance, reference, error, points = self.make_front_plane_command(
+                now, pose, plane)
+            return command, distance, reference, error, "front_plane", points
+        if self.reference_is_fresh(now):
+            command, distance, reference, error = self.make_tower_command(now)
+            return command, distance, reference, error, "tower_fallback", 0
+        return Twist(), None, None, None, "no_surface", 0
+
+    def run(self):
+        rospy.loginfo("Tower-profile climb: output=%s frame=%s", self.vel_topic, self.frame)
+        self.wait_for_inputs()
+        self.wait_for_subscriber()
+        start = rospy.Time.now()
+        try:
+            while not rospy.is_shutdown():
+                now = rospy.Time.now()
+                if self.args.duration > 0.0 and (now - start).to_sec() >= self.args.duration:
+                    rospy.loginfo("Configured duration reached")
+                    break
+                if (self.args.target_height is not None and self.odom is not None and
+                        self.odom.pose.pose.position.z >= self.args.target_height):
+                    rospy.loginfo("Target height reached")
+                    break
+                if not self.inputs_fresh(now):
+                    self.distance_pid.reset()
+                    self.publish(Twist())
+                    self.rate.sleep()
+                    continue
+
+                command, distance, reference, error, source, point_count = self.make_command(now)
+                if self.stop_requested and not self.args.ignore_stop_signal:
+                    command.linear.z = 0.0
+                self.publish(command)
+                if distance is not None:
+                    rospy.loginfo_throttle(
+                        0.5,
+                        "tower profile vel %s source=%s points=%d: vx=%.2f vy=%.2f vz=%.2f dist=%.2f ref=%.2f err=%.2f x_err=%.2f x_hold_v=%.2f",
+                        self.frame, source, point_count,
+                        command.linear.x, command.linear.y, command.linear.z,
+                        distance, reference, error,
+                        self.last_x_hold_error, self.last_x_hold_velocity)
+                else:
+                    rospy.logwarn_throttle(1.0, "tower profile vel: no usable front surface; holding")
+                self.rate.sleep()
+        finally:
+            self.publish_zero_burst()
+
+
+def main():
+    args = parse_args()
+    rospy.init_node("tower_profile_velocity_climb")
+    TowerProfileVelocityClimb(args).run()
+
+
+if __name__ == "__main__":
+    main()

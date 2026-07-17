@@ -6,6 +6,8 @@ import math
 import rospy
 from geometry_msgs.msg import PointStamped, Twist
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import PointCloud2
+import sensor_msgs.point_cloud2 as pc2
 
 
 def parse_args():
@@ -19,6 +21,7 @@ def parse_args():
     parser.add_argument("--vehicle", default="iris_0")
     parser.add_argument("--odom-topic", default="/wtb/odom")
     parser.add_argument("--control-point-topic", default="/wtb/tower_detector/control_point")
+    parser.add_argument("--cloud-topic", default="/wtb/current_cloud_world")
     parser.add_argument("--vel-topic", default=None)
     parser.add_argument("--frame", choices=["auto", "enu", "flu"], default="auto")
 
@@ -68,13 +71,36 @@ def parse_args():
     parser.add_argument("--max-yaw-rate", type=float, default=0.6)
     parser.add_argument("--no-yaw-control", action="store_true")
 
+    parser.add_argument("--cloud-stale-timeout", type=float, default=1.0)
+    parser.add_argument("--cloud-distance-min-points", type=int, default=8)
+    parser.add_argument("--cloud-distance-min", type=float, default=0.2)
+    parser.add_argument("--cloud-distance-max", type=float, default=30.0)
+    parser.add_argument(
+        "--cloud-distance-band",
+        type=float,
+        default=0.6,
+        help="Half width, in meters, of the horizontal band used for cloud distance fallback.",
+    )
+    parser.add_argument(
+        "--cloud-distance-z-window",
+        type=float,
+        default=0.6,
+        help="Keep cloud points within +/- this height from the current UAV altitude. Disabled when <= 0.",
+    )
+    parser.add_argument(
+        "--cloud-sample-step",
+        type=int,
+        default=1,
+        help="Use every Nth cloud point for fallback distance estimation.",
+    )
+
     parser.add_argument("--target-height", type=float, default=None)
     parser.add_argument("--duration", type=float, default=0.0)
     parser.add_argument("--stale-timeout", type=float, default=1.0)
     parser.add_argument(
         "--max-control-point-losses",
         type=int,
-        default=12,
+        default=5,
         help=(
             "Stop after this many consecutive control-point stale windows. "
             "Each window is stale-timeout seconds."
@@ -182,10 +208,13 @@ class TowerVelocityClimb:
         self.odom_time = rospy.Time(0)
         self.control_point = None
         self.control_point_time = rospy.Time(0)
+        self.cloud = None
+        self.cloud_time = rospy.Time(0)
         self.control_loss_active = False
         self.x_ref = None
         self.last_x_hold_error = 0.0
         self.last_x_hold_velocity = 0.0
+        self.last_cloud_distance_points = 0
 
         self.pid = PID(args.kp, args.ki, args.kd, args.integral_limit)
         self.last_update = None
@@ -194,6 +223,7 @@ class TowerVelocityClimb:
         self.control_point_sub = rospy.Subscriber(
             args.control_point_topic, PointStamped, self.control_point_cb, queue_size=1
         )
+        self.cloud_sub = rospy.Subscriber(args.cloud_topic, PointCloud2, self.cloud_cb, queue_size=1)
         self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
         if args.allow_stale_control_point:
             rospy.logwarn(
@@ -217,9 +247,14 @@ class TowerVelocityClimb:
         self.control_point = msg
         self.control_point_time = rospy.Time.now()
 
+    def cloud_cb(self, msg):
+        self.cloud = msg
+        self.cloud_time = rospy.Time.now()
+
     def wait_for_inputs(self):
         rospy.loginfo("Waiting for odom: %s", self.args.odom_topic)
         rospy.loginfo("Waiting for tower control point: %s", self.args.control_point_topic)
+        rospy.loginfo("Cloud fallback topic: %s", self.args.cloud_topic)
         while not rospy.is_shutdown():
             if self.odom is not None and self.control_point is not None:
                 return
@@ -321,6 +356,79 @@ class TowerVelocityClimb:
             return None, None, 0.0
         return 0.0, unit, distance
 
+    def cloud_direction_and_distance(self, now, pose):
+        if self.cloud is None:
+            rospy.logwarn_throttle(1.0, "Cloud fallback unavailable: waiting for %s", self.args.cloud_topic)
+            return None
+
+        cloud_timeout = self.args.cloud_stale_timeout
+        if cloud_timeout <= 0.0:
+            cloud_timeout = self.args.stale_timeout
+        cloud_age = (now - self.cloud_time).to_sec()
+        if cloud_age > cloud_timeout:
+            rospy.logwarn_throttle(
+                1.0,
+                "Cloud fallback stale: %.2fs > %.2fs",
+                cloud_age,
+                cloud_timeout,
+            )
+            return None
+
+        px = pose.position.x
+        py = pose.position.y
+        pz = pose.position.z
+        cp = self.control_point.point
+        ut_x, ut_y, _ = self.tower_direction_and_distance(px, py, cp)
+        if ut_x is None:
+            return None
+
+        lateral_x = -ut_y
+        lateral_y = ut_x
+        min_forward = max(0.0, self.args.cloud_distance_min)
+        max_forward = max(min_forward, self.args.cloud_distance_max)
+        band = abs(self.args.cloud_distance_band)
+        z_window = abs(self.args.cloud_distance_z_window)
+        sample_step = max(1, self.args.cloud_sample_step)
+        min_points = max(1, self.args.cloud_distance_min_points)
+
+        distance_sum = 0.0
+        accepted = 0
+        seen = 0
+        for point in pc2.read_points(self.cloud, field_names=("x", "y", "z"), skip_nans=True):
+            seen += 1
+            if seen % sample_step != 0:
+                continue
+
+            dx = point[0] - px
+            dy = point[1] - py
+            dz = point[2] - pz
+            forward = dx * ut_x + dy * ut_y
+            if forward < min_forward or forward > max_forward:
+                continue
+
+            if band > 0.0:
+                lateral = abs(dx * lateral_x + dy * lateral_y)
+                if lateral > band:
+                    continue
+
+            if z_window > 0.0 and abs(dz) > z_window:
+                continue
+
+            distance_sum += forward
+            accepted += 1
+
+        self.last_cloud_distance_points = accepted
+        if accepted < min_points:
+            rospy.logwarn_throttle(
+                1.0,
+                "Cloud fallback points too few: %d < %d",
+                accepted,
+                min_points,
+            )
+            return None
+
+        return ut_x, ut_y, distance_sum / accepted
+
     def make_vertical_only_command(self):
         pose = self.odom.pose.pose if self.odom is not None else None
         v_x = self.x_hold_velocity(pose.position.x) if pose is not None else 0.0
@@ -340,17 +448,12 @@ class TowerVelocityClimb:
         twist.linear.z = ascend_speed
         return twist
 
-    def make_command(self, now):
-        pose = self.odom.pose.pose
-        px = pose.position.x
-        py = pose.position.y
-        cp = self.control_point.point
-
-        ut_x, ut_y, distance = self.tower_direction_and_distance(px, py, cp)
+    def make_command_from_direction_distance(self, now, pose, ut_x, ut_y, distance):
         if ut_x is None:
             rospy.logwarn_throttle(1.0, "Drone is too close to tower control point projection")
             return self.zero_twist(), 0.0, 0.0, 0.0
 
+        px = pose.position.x
         ref_distance = self.reference_distance()
         error = ref_distance - distance
         if self.last_update is None:
@@ -409,6 +512,23 @@ class TowerVelocityClimb:
         twist.angular.z = yaw_rate
         return twist, distance, ref_distance, error
 
+    def make_command(self, now):
+        pose = self.odom.pose.pose
+        px = pose.position.x
+        py = pose.position.y
+        cp = self.control_point.point
+
+        ut_x, ut_y, distance = self.tower_direction_and_distance(px, py, cp)
+        return self.make_command_from_direction_distance(now, pose, ut_x, ut_y, distance)
+
+    def make_cloud_distance_command(self, now):
+        pose = self.odom.pose.pose
+        estimate = self.cloud_direction_and_distance(now, pose)
+        if estimate is None:
+            return None
+        ut_x, ut_y, distance = estimate
+        return self.make_command_from_direction_distance(now, pose, ut_x, ut_y, distance)
+
     def publish_zero_burst(self):
         if self.args.no_zero_on_exit or self.args.dry_run:
             return
@@ -452,7 +572,7 @@ class TowerVelocityClimb:
                 loss_count, cp_age = self.control_point_loss_count(now)
                 if loss_count > 0:
                     max_losses = max(1, self.args.max_control_point_losses)
-                    if loss_count >= max_losses:
+                    if loss_count > max_losses:
                         rospy.loginfo(
                             "Control point stale %.2fs (%d/%d losses); stopping climb",
                             cp_age,
@@ -463,26 +583,50 @@ class TowerVelocityClimb:
 
                     if not self.control_loss_active:
                         rospy.logwarn(
-                            "Control point stale %.2fs; entering vertical-only climb "
-                            "without tower-direction or yaw control",
+                            "Control point stale %.2fs; using cloud mean distance PID "
+                            "for up to %d stale windows",
                             cp_age,
+                            max_losses,
                         )
                     self.control_loss_active = True
-                    self.reset_distance_controller()
 
-                    twist = self.make_vertical_only_command()
-                    self.publish_twist(twist)
-                    rospy.loginfo_throttle(
-                        0.5,
-                        "tower vel %s: control_point_lost=%d/%d vx=%.2f vy=%.2f vz=%.2f yaw_rate=0.00 x_err=%.2f",
-                        self.frame,
-                        loss_count,
-                        max_losses,
-                        twist.linear.x,
-                        twist.linear.y,
-                        twist.linear.z,
-                        self.last_x_hold_error,
-                    )
+                    command = self.make_cloud_distance_command(now)
+                    if command is None:
+                        self.reset_distance_controller()
+                        twist = self.make_vertical_only_command()
+                        self.publish_twist(twist)
+                        rospy.loginfo_throttle(
+                            0.5,
+                            "tower vel %s: control_point_lost=%d/%d cloud_fallback=unavailable vx=%.2f vy=%.2f vz=%.2f yaw_rate=0.00 x_err=%.2f",
+                            self.frame,
+                            loss_count,
+                            max_losses,
+                            twist.linear.x,
+                            twist.linear.y,
+                            twist.linear.z,
+                            self.last_x_hold_error,
+                        )
+                    else:
+                        twist, distance, ref_distance, error = command
+                        self.publish_twist(twist)
+                        rospy.loginfo_throttle(
+                            0.5,
+                            "tower vel %s axis=%s cloud_fallback=%d/%d points=%d: vx=%.2f vy=%.2f vz=%.2f yaw_rate=%.2f cloud_dist=%.2f surface_ref=%.2f err=%.2f x_err=%.2f x_hold_v=%.2f",
+                            self.frame,
+                            self.args.distance_axis,
+                            loss_count,
+                            max_losses,
+                            self.last_cloud_distance_points,
+                            twist.linear.x,
+                            twist.linear.y,
+                            twist.linear.z,
+                            twist.angular.z,
+                            distance,
+                            ref_distance,
+                            error,
+                            self.last_x_hold_error,
+                            self.last_x_hold_velocity,
+                        )
                     self.rate.sleep()
                     continue
 

@@ -50,6 +50,13 @@ public:
                         const Eigen::Isometry3d& T_map_lidar,
                         const ros::Time& now);
 
+  // The supplied cloud is already in the world frame and has had tower points
+  // removed.  This is the only entry point allowed to update occupancy.
+  MappingUpdate processFilteredOccupancy(
+      const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world,
+      const Eigen::Vector3d& sensor_origin_world,
+      const ros::Time& now);
+
 private:
   bool shouldPublish(const ros::Time& now,
                      const ros::Time& last_publish,
