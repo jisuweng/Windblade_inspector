@@ -20,6 +20,8 @@ Panels:
         - /PointCloud21
         - /MarkerArray1
         - /PointCloud22
+        - /Blade Inspection Pipeline1
+        - /Blade Inspection Pipeline1/Blade Rest Angles1
       Splitter Ratio: 0.5
     Tree Height: 1772
 Preferences:
@@ -95,8 +97,8 @@ Visualization Manager:
     - Alpha: 0.6499999761581421
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 27.77513885498047
-        Min Value: 18.561853408813477
+        Max Value: 87.0482177734375
+        Min Value: 77.36125183105469
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -160,7 +162,7 @@ Visualization Manager:
       Color: 120; 180; 255
       Color Transformer: FlatColor
       Decay Time: 0
-      Enabled: true
+      Enabled: false
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Min Color: 0; 0; 0
@@ -175,7 +177,7 @@ Visualization Manager:
       Unreliable: false
       Use Fixed Frame: true
       Use rainbow: false
-      Value: true
+      Value: false
     - Class: rviz/MarkerArray
       Enabled: false
       Marker Topic: /wtb/tower_detector/markers
@@ -379,6 +381,7 @@ Visualization Manager:
       Name: Automatic Tower Profile
       Namespaces:
         tower_profile_axis: true
+        tower_profile_occlusion_guidance: true
         tower_profile_rings: true
       Queue Size: 100
       Value: true
@@ -465,6 +468,108 @@ Visualization Manager:
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
+    - Class: rviz/Group
+      Displays:
+        - Alpha: 1
+          Autocompute Intensity Bounds: true
+          Autocompute Value Bounds:
+            Max Value: 10
+            Min Value: -10
+            Value: true
+          Axis: Z
+          Channel Name: rgb
+          Class: rviz/PointCloud2
+          Color: 255; 255; 255
+          Color Transformer: RGB8
+          Decay Time: 0
+          Enabled: true
+          Invert Rainbow: false
+          Max Color: 255; 255; 255
+          Min Color: 0; 0; 0
+          Name: Blade Cluster Cloud
+          Position Transformer: XYZ
+          Queue Size: 10
+          Selectable: true
+          Size (Pixels): 4
+          Size (m): 0.07999999821186066
+          Style: Flat Squares
+          Topic: /blade_cluster_cloud
+          Unreliable: false
+          Use Fixed Frame: true
+          Use rainbow: false
+          Value: true
+        - Class: rviz/MarkerArray
+          Enabled: true
+          Marker Topic: /blade_detection_markers
+          Name: Blade Detection Geometry
+          Namespaces:
+            blade_front_detector: true
+          Queue Size: 100
+          Value: true
+        - Class: rviz/Marker
+          Enabled: true
+          Marker Topic: /blade_detection_status
+          Name: Blade Detection Status
+          Namespaces:
+            blade_front_detector: true
+          Queue Size: 10
+          Value: true
+        - Alpha: 1
+          Class: rviz/PointStamped
+          Color: 255; 210; 0
+          Enabled: true
+          History Length: 1
+          Name: Initial Hub
+          Queue Size: 10
+          Radius: 0.5
+          Topic: /initial_hub
+          Unreliable: false
+          Value: true
+        - Class: rviz/MarkerArray
+          Enabled: true
+          Marker Topic: /fermat_hub_visualization
+          Name: Fermat Hub Optimization
+          Namespaces:
+            fermat_hub_opt: true
+          Queue Size: 100
+          Value: true
+        - Alpha: 1
+          Class: rviz/PointStamped
+          Color: 255; 40; 220
+          Enabled: true
+          History Length: 1
+          Name: Fermat Hub
+          Queue Size: 10
+          Radius: 0.6000000238418579
+          Topic: /fermat_hub
+          Unreliable: false
+          Value: true
+        - Class: rviz/MarkerArray
+          Enabled: true
+          Marker Topic: /blade_rest_angle_markers
+          Name: Blade Rest Angles
+          Namespaces:
+            blade_rest_angle: true
+          Queue Size: 100
+          Value: true
+        - Alpha: 1
+          Axes Length: 2
+          Axes Radius: 0.11999999731779099
+          Class: rviz/Pose
+          Color: 0; 255; 255
+          Enabled: true
+          Head Length: 0.699999988079071
+          Head Radius: 0.30000001192092896
+          Name: Hub Distance Target
+          Queue Size: 10
+          Shaft Length: 2
+          Shaft Radius: 0.15000000596046448
+          Shape: Arrow
+          Topic: /wtb/blade_inspection/target_pose
+          Unreliable: false
+          Value: true
+      Enabled: true
+      Name: Blade Inspection Pipeline
   Enabled: true
   Global Options:
     Background Color: 28; 30; 34
@@ -493,7 +598,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz/Orbit
-      Distance: 109.49681091308594
+      Distance: 21.68320083618164
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -501,17 +606,17 @@ Visualization Manager:
         Value: false
       Field of View: 0.7853981852531433
       Focal Point:
-        X: 2.146740674972534
-        Y: 17.096721649169922
-        Z: 25.089738845825195
+        X: -1.5204646587371826
+        Y: 1.575897216796875
+        Z: 80.91606140136719
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.09520241618156433
+      Pitch: -0.049797508865594864
       Target Frame: <Fixed Frame>
-      Yaw: 4.279198169708252
+      Yaw: 4.839163303375244
     Saved: ~
 Window Geometry:
   Displays:

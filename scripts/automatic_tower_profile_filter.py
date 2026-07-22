@@ -120,9 +120,12 @@ def build_parser():
     parser.add_argument("--predicted-inner-margin", type=float, default=0.18)
     parser.add_argument("--predicted-outer-margin", type=float, default=0.15)
     parser.add_argument("--remove-solid-tower", dest="remove_solid_tower", action="store_true",
-                        default=True,
-                        help="Delete every point inside the fitted tower area, not only its surface.")
-    parser.add_argument("--remove-shell-only", dest="remove_solid_tower", action="store_false")
+                        default=False,
+                        help=("Delete every point inside the fitted tower area. Disabled by "
+                              "default because it also deletes a blade overlapping the tower."))
+    parser.add_argument("--remove-shell-only", dest="remove_solid_tower", action="store_false",
+                        help=("Remove only the fitted tower surface shell and preserve interior "
+                              "returns such as a stopped blade (default)."))
     parser.add_argument("--max-predicted-bins", type=int, default=4)
     parser.add_argument("--publish-removed", dest="publish_removed", action="store_true",
                         default=True)
@@ -553,6 +556,9 @@ class AutomaticTowerProfileFilter:
         self.publish_status("waiting for odometry")
         rospy.loginfo("Automatic tower profile filter input: %s", args.input_topic)
         rospy.loginfo("Tower-free cloud output: %s", args.output_topic)
+        rospy.loginfo("Tower removal mode: %s",
+                      "SOLID (overlapping blade may be removed)" if args.remove_solid_tower
+                      else "SHELL_ONLY (preserve overlapping blade interior)")
 
     def odom_cb(self, msg):
         with self.lock:

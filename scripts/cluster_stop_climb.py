@@ -41,6 +41,9 @@ def parse_args():
     parser.add_argument("--blade-angle-tolerance-deg", type=float, default=35.0)
     parser.add_argument("--confirm-frames", type=int, default=2,
                         help="Coherent detections required before stopping climb.")
+    parser.add_argument("--post-detection-climb-distance", type=float, default=2.0,
+                        help=("Continue climbing this many metres after detection is confirmed, "
+                              "then publish the stop trigger."))
     parser.add_argument("--allowed-missed-frames", type=int, default=2,
                         help="Keep a candidate through this many intermittent missed clouds.")
     return parser.parse_args()
@@ -64,6 +67,8 @@ class ClusterStopClimb:
         self.confirmed_frames = 0
         self.missed_frames = 0
         self.triggered = False
+        self.pending_stop = False
+        self.post_climb_start_z = None
         self.last_groups = None
         self.last_match = None
         self.last_header = None
@@ -80,6 +85,42 @@ class ClusterStopClimb:
     def odom_cb(self, msg):
         p = msg.pose.pose.position
         self.odom = np.array((p.x, p.y, p.z), dtype=np.float64)
+        if (self.pending_stop and self.post_climb_start_z is not None and
+                self.odom[2] - self.post_climb_start_z >=
+                max(0.0, self.args.post_detection_climb_distance)):
+            self.trigger_stop()
+
+    def post_climb_progress(self):
+        if self.odom is None or self.post_climb_start_z is None:
+            return 0.0
+        return max(0.0, float(self.odom[2] - self.post_climb_start_z))
+
+    def trigger_stop(self):
+        if self.triggered:
+            return
+        self.triggered = True
+        self.pending_stop = False
+        self.stop_pub.publish(Bool(data=True))
+        if self.last_groups is not None and self.last_match is not None:
+            self.publish_markers(self.last_groups, self.last_match, self.last_header)
+        self.status_pub.publish(String(data=(
+            "STOP: post-detection climb complete (%.2f/%.2fm)" %
+            (self.post_climb_progress(),
+             max(0.0, self.args.post_detection_climb_distance)))))
+        rospy.logwarn("Cluster climb stop triggered after extra %.2fm climb",
+                      self.post_climb_progress())
+
+    def start_post_detection_climb(self):
+        distance = max(0.0, self.args.post_detection_climb_distance)
+        if distance <= 0.0 or self.odom is None:
+            if self.odom is None and distance > 0.0:
+                rospy.logwarn("No odometry at detection confirmation; stopping immediately")
+            self.trigger_stop()
+            return
+        self.pending_stop = True
+        self.post_climb_start_z = float(self.odom[2])
+        self.stop_pub.publish(Bool(data=False))
+        rospy.logwarn("Hub/blades confirmed; continue climbing %.2fm before stop", distance)
 
     def voxel(self, pts):
         if self.args.voxel_size <= 0.0:
@@ -192,8 +233,15 @@ class ClusterStopClimb:
         text.scale.z = 1.0
         text.color.r = 1.0; text.color.g = 0.2 if self.triggered else 0.85
         text.color.b = 0.05; text.color.a = 1.0
-        text.text = "CLIMB STOP" if self.triggered else "HUB + 3 BLADES %d/%d" % (
-            self.confirmed_frames, self.args.confirm_frames)
+        if self.triggered:
+            text.text = "CLIMB STOP"
+        elif self.pending_stop:
+            text.text = "POST-DETECTION CLIMB %.1f / %.1f m" % (
+                self.post_climb_progress(),
+                max(0.0, self.args.post_detection_climb_distance))
+        else:
+            text.text = "HUB + 3 BLADES %d/%d" % (
+                self.confirmed_frames, self.args.confirm_frames)
         markers.markers.append(text)
         self.marker_pub.publish(markers)
 
@@ -201,14 +249,21 @@ class ClusterStopClimb:
         if self.triggered:
             self.stop_pub.publish(Bool(data=True))
             return
+        if self.pending_stop:
+            self.stop_pub.publish(Bool(data=False))
+            self.publish_markers(self.last_groups, self.last_match,
+                                 self.last_header or msg.header)
+            self.status_pub.publish(String(data=(
+                "POST_DETECTION_CLIMB: %.2f/%.2fm" %
+                (self.post_climb_progress(),
+                 max(0.0, self.args.post_detection_climb_distance)))))
+            return
         pts = np.asarray(list(pc2.read_points(msg, field_names=("x", "y", "z"),
                                               skip_nans=True)), dtype=np.float64)
         if pts.size == 0:
             return
         pts = pts.reshape((-1, 3))
         pts = pts[np.all(np.isfinite(pts), axis=1)]
-        if self.odom is not None:
-            pts = pts[np.linalg.norm(pts - self.odom, axis=1) <= 80.0]
         pts = self.voxel(pts)
         if len(pts) > self.args.max_points:
             ids = np.random.choice(len(pts), self.args.max_points, replace=False)
@@ -230,11 +285,13 @@ class ClusterStopClimb:
         # valid candidate visible and keep its evidence instead of flickering.
         self.publish_markers(self.last_groups or groups, self.last_match, self.last_header or msg.header)
         if self.confirmed_frames >= self.args.confirm_frames:
-            self.triggered = True
-            self.stop_pub.publish(Bool(data=True))
+            self.start_post_detection_climb()
             self.publish_markers(self.last_groups, self.last_match, self.last_header)
-            self.status_pub.publish(String(data="STOP: hub + three blade clusters confirmed"))
-            rospy.logwarn("Cluster climb stop triggered after %d frames", self.confirmed_frames)
+            if self.pending_stop:
+                self.status_pub.publish(String(data=(
+                    "POST_DETECTION_CLIMB: confirmed after %d frames; target=%.2fm" %
+                    (self.confirmed_frames,
+                     max(0.0, self.args.post_detection_climb_distance)))))
             return
         detail = "match" if match is not None else "waiting for another coherent frame"
         self.status_pub.publish(String(data="clusters=%d %s (hits=%d/%d misses=%d/%d)" %

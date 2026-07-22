@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 
-"""Climb while holding distance to the first fitted surface in front of the UAV.
+"""FSM controller for tower climb, hub estimation hold and hub alignment.
 
-No tower control point is used.  The helper normally fits a local plane from
-/wtb/current_cloud_world, so the target naturally changes from tower skin to
-blade or hub skin.  The tower-profile reference is only a fallback when no
-front plane can be fitted.
+The node is the only velocity-command owner in the inspection flow.  It first
+climbs using the fitted tower/profile surface, latches the climb-stop trigger,
+holds still while blade inspection estimates the hub, then approaches and
+holds the stable blade-derived target pose.
 """
 
 import argparse
 import math
+import re
+import shutil
+import sys
 
 import numpy as np
 import rospy
-from geometry_msgs.msg import PointStamped, Twist
+from geometry_msgs.msg import PointStamped, PoseStamped, Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2
 import sensor_msgs.point_cloud2 as pc2
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 
 def parse_args():
@@ -27,7 +30,11 @@ def parse_args():
     parser.add_argument("--profile-reference-topic", default="/wtb/tower_profile/reference")
     parser.add_argument("--front-cloud-topic", default="/wtb/current_cloud_world")
     parser.add_argument("--stop-topic", default="/wtb/climb/stop",
-                        help="Bool trigger that stops only vertical climbing.")
+                        help="Latched Bool transition from tower climb to hub-estimation hold.")
+    parser.add_argument("--inspection-target-topic", default="/wtb/blade_inspection/target_pose",
+                        help="PoseStamped target produced by blade inspection after climb stop.")
+    parser.add_argument("--inspection-target-ready-topic", default="/wtb/blade_inspection/target_ready")
+    parser.add_argument("--fsm-status-topic", default="/wtb/climb/fsm_state")
     parser.add_argument("--ignore-stop-signal", action="store_true",
                         help="Keep climbing even when --stop-topic becomes true.")
     parser.add_argument("--vel-topic", default=None)
@@ -70,6 +77,15 @@ def parse_args():
     parser.add_argument("--ascend-speed", type=float, default=1.0)
     parser.add_argument("--max-vertical-speed", type=float, default=1.0)
     parser.add_argument("--max-total-speed", type=float, default=1.2)
+    parser.add_argument("--inspection-position-kp", type=float, default=0.30)
+    parser.add_argument("--inspection-position-deadband", type=float, default=0.20)
+    parser.add_argument("--inspection-target-confirmations", type=int, default=3,
+                        help="Consecutive geometrically consistent target messages before alignment.")
+    parser.add_argument("--inspection-target-max-jump", type=float, default=0.50)
+    parser.add_argument("--inspection-target-max-yaw-jump-deg", type=float, default=10.0)
+    parser.add_argument("--inspection-arrival-confirmations", type=int, default=15)
+    parser.add_argument("--inspection-yaw-deadband-deg", type=float, default=5.0)
+    parser.add_argument("--inspection-hold-exit-distance", type=float, default=0.50)
     parser.add_argument("--yaw-kp", type=float, default=1.2)
     parser.add_argument("--max-yaw-rate", type=float, default=0.6)
     parser.add_argument("--no-yaw-control", action="store_true")
@@ -80,6 +96,9 @@ def parse_args():
     parser.add_argument("--subscriber-timeout", type=float, default=5.0)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--no-zero-on-exit", action="store_true")
+    parser.add_argument("--no-status-dashboard", dest="status_dashboard", action="store_false",
+                        default=True,
+                        help="Disable the live terminal status dashboard and use normal ROS logs only.")
     return parser.parse_args()
 
 
@@ -116,6 +135,95 @@ def wrap_angle(angle):
     return angle
 
 
+class TerminalStatusDashboard:
+    """Small, dependency-free live status view for an interactive terminal.
+
+    ROS log files and redirected stdout deliberately keep their usual line based
+    output; cursor control is used only for an actual terminal window.
+    """
+
+    RESET = "\033[0m"
+    TITLE = "\033[1;97m"
+    LABEL = "\033[38;5;183m"
+    GOOD = "\033[1;92m"
+    WARN = "\033[1;93m"
+    DIM = "\033[2;37m"
+
+    def __init__(self, enabled):
+        self.enabled = bool(enabled and sys.stdout.isatty())
+        self.last_render = rospy.Time(0)
+        self.last_event = "Waiting for telemetry..."
+
+    def event(self, text):
+        self.last_event = str(text)
+
+    @staticmethod
+    def _clip(text, width):
+        return text if len(text) <= width else text[:max(0, width - 3)] + "..."
+
+    @staticmethod
+    def _visible_length(text):
+        return len(re.sub(r"\x1b\[[0-9;]*m", "", text))
+
+    def render(self, now, controller, command, distance, reference, error, source, point_count):
+        if not self.enabled:
+            return
+        if (now - self.last_render).to_sec() < 0.20:
+            return
+        self.last_render = now
+        columns = max(72, min(shutil.get_terminal_size((100, 30)).columns, 140))
+        inner = columns - 2
+        pose = controller.odom.pose.pose if controller.odom is not None else None
+        odom_ok = controller.odometry_is_fresh(now)
+        source_text = source.replace("_", " ").upper()
+        connection = "ONLINE" if odom_ok else "WAITING"
+        connection_color = self.GOOD if odom_ok else self.WARN
+        state_color = self.GOOD if controller.fsm_state in (
+            controller.TOWER_CLIMB, controller.HUB_DISTANCE_HOLD) else self.WARN
+
+        def row(content=""):
+            # ANSI colour sequences are not printable terminal columns.
+            return "│" + content + " " * max(0, inner - self._visible_length(content)) + "│"
+
+        def separator():
+            return "├" + "─" * inner + "┤"
+
+        if pose is None:
+            position = "X: ---.---   Y: ---.---   Z: ---.---"
+        else:
+            position = "X: %8.3f   Y: %8.3f   Z: %8.3f" % (
+                pose.position.x, pose.position.y, pose.position.z)
+        velocity = "X: %7.3f   Y: %7.3f   Z: %7.3f   YAW: %6.3f" % (
+            command.linear.x, command.linear.y, command.linear.z, command.angular.z)
+        surface = "DIST: %6s  REF: %6s  ERR: %6s  POINTS: %d" % (
+            "--" if distance is None else "%.2f" % distance,
+            "--" if reference is None else "%.2f" % reference,
+            "--" if error is None else "%.2f" % error, point_count)
+        lines = [
+            "┌" + "─" * inner + "┐",
+            row(self.TITLE + "状态监测器  /  TOWER PROFILE VELOCITY CLIMB" + self.RESET),
+            separator(),
+            row("UAV: " + self.GOOD + controller.args.vehicle + self.RESET +
+                "    CONNECTION: " + connection_color + connection + self.RESET +
+                "    FRAME: " + controller.frame.upper()),
+            row(self.LABEL + "POSITION  " + self.RESET + position),
+            row(self.LABEL + "VELOCITY  " + self.RESET + velocity),
+            separator(),
+            row("FSM STATE: " + state_color + controller.fsm_state + self.RESET +
+                "    SOURCE: " + self.GOOD + source_text + self.RESET),
+            row(self.LABEL + "SURFACE   " + self.RESET + surface),
+            row("X HOLD: error=%+.3f m  velocity=%+.3f m/s" % (
+                controller.last_x_hold_error, controller.last_x_hold_velocity)),
+            separator(),
+            row(self.DIM + "EVENT: " + self._clip(self.last_event, max(0, inner - 7)) + self.RESET),
+            row(self.DIM + "Ctrl-C to stop; zero velocity is published on exit." + self.RESET),
+            "└" + "─" * inner + "┘",
+        ]
+        # Home + clear keeps the popup a stable dashboard instead of a log stream.
+        sys.stdout.write("\033[H\033[2J" + "\n".join(lines) + "\n")
+        sys.stdout.flush()
+
+
 class PID:
     def __init__(self, kp, ki, kd, integral_limit):
         self.kp = kp
@@ -139,6 +247,11 @@ class PID:
 
 
 class TowerProfileVelocityClimb:
+    TOWER_CLIMB = "TOWER_CLIMB"
+    HUB_ESTIMATION_HOLD = "HUB_ESTIMATION_HOLD"
+    HUB_ALIGNMENT = "HUB_ALIGNMENT"
+    HUB_DISTANCE_HOLD = "HUB_DISTANCE_HOLD"
+
     def __init__(self, args):
         self.args = args
         self.rate = rospy.Rate(args.rate)
@@ -154,9 +267,17 @@ class TowerProfileVelocityClimb:
         self.x_ref = None
         self.last_x_hold_error = 0.0
         self.last_x_hold_velocity = 0.0
-        self.stop_requested = False
+        self.stop_latched = False
+        self.fsm_state = self.TOWER_CLIMB
+        self.inspection_target_ready = False
+        self.target_candidate = None
+        self.target_confirmations = 0
+        self.accepted_target = None
+        self.accepted_target_time = rospy.Time(0)
+        self.arrival_confirmations = 0
         self.distance_pid = PID(args.kp, args.ki, args.kd, args.integral_limit)
         self.last_update = None
+        self.dashboard = TerminalStatusDashboard(args.status_dashboard)
 
         self.odom_sub = rospy.Subscriber(args.odom_topic, Odometry, self.odom_cb, queue_size=1)
         self.reference_sub = rospy.Subscriber(args.profile_reference_topic, PointStamped,
@@ -164,7 +285,13 @@ class TowerProfileVelocityClimb:
         self.cloud_sub = rospy.Subscriber(args.front_cloud_topic, PointCloud2,
                                           self.cloud_cb, queue_size=1)
         self.stop_sub = rospy.Subscriber(args.stop_topic, Bool, self.stop_cb, queue_size=1)
+        self.inspection_target_sub = rospy.Subscriber(
+            args.inspection_target_topic, PoseStamped, self.inspection_target_cb, queue_size=1)
+        self.inspection_ready_sub = rospy.Subscriber(
+            args.inspection_target_ready_topic, Bool, self.inspection_ready_cb, queue_size=1)
         self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
+        self.fsm_pub = rospy.Publisher(args.fsm_status_topic, String, queue_size=1, latch=True)
+        self.fsm_pub.publish(String(data=self.fsm_state))
 
     @staticmethod
     def resolve_frame(frame_arg, vel_topic):
@@ -185,16 +312,121 @@ class TowerProfileVelocityClimb:
         self.cloud_time = rospy.Time.now()
 
     def stop_cb(self, msg):
-        if msg.data and not self.stop_requested:
-            rospy.logwarn("Climb stop trigger received; holding horizontal position and yaw")
-        self.stop_requested = bool(msg.data)
+        if msg.data and not self.stop_latched and not self.args.ignore_stop_signal:
+            self.stop_latched = True
+            self.dashboard.event("Climb-stop trigger latched; holding for hub estimation")
+            rospy.logwarn("Climb stop trigger latched; entering hub-estimation hold")
+
+    def inspection_target_cb(self, msg):
+        received_at = rospy.Time.now()
+        if not self.inspection_target_ready or not self.stop_latched:
+            return
+        if self.target_candidate is None:
+            self.target_confirmations = 1
+        else:
+            old = self.target_candidate.pose.position
+            new = msg.pose.position
+            position_jump = math.sqrt((new.x - old.x) ** 2 +
+                                      (new.y - old.y) ** 2 +
+                                      (new.z - old.z) ** 2)
+            old_yaw = yaw_from_quaternion(self.target_candidate.pose.orientation)
+            new_yaw = yaw_from_quaternion(msg.pose.orientation)
+            yaw_jump = abs(math.degrees(wrap_angle(new_yaw - old_yaw)))
+            if (position_jump <= abs(self.args.inspection_target_max_jump) and
+                    yaw_jump <= abs(self.args.inspection_target_max_yaw_jump_deg)):
+                self.target_confirmations += 1
+            else:
+                self.target_confirmations = 1
+                self.dashboard.event("Inspection target changed; checking stability again")
+                rospy.logwarn("Inspection target changed: position=%.2fm yaw=%.1fdeg; verifying again",
+                              position_jump, yaw_jump)
+        self.target_candidate = msg
+        if self.target_confirmations >= max(1, self.args.inspection_target_confirmations):
+            self.accepted_target = msg
+            self.accepted_target_time = received_at
+
+    def inspection_ready_cb(self, msg):
+        self.inspection_target_ready = bool(msg.data)
+        if not self.inspection_target_ready:
+            self.target_candidate = None
+            self.target_confirmations = 0
+
+    def inspection_target_is_fresh(self, now):
+        if self.accepted_target is None:
+            return False
+        if (now - self.accepted_target_time).to_sec() > max(0.01, self.args.stale_timeout):
+            return False
+        target_frame = self.accepted_target.header.frame_id
+        odom_frame = self.odom.header.frame_id if self.odom is not None else ""
+        if target_frame and odom_frame and target_frame != odom_frame:
+            rospy.logerr_throttle(1.0, "Inspection target frame mismatch: odom=%s target=%s",
+                                  odom_frame, target_frame)
+            return False
+        return True
+
+    def odometry_is_fresh(self, now):
+        return (self.odom is not None and
+                (now - self.odom_time).to_sec() <= max(0.01, self.args.stale_timeout))
+
+    def transition(self, new_state, reason):
+        if new_state == self.fsm_state:
+            return
+        old_state = self.fsm_state
+        self.fsm_state = new_state
+        self.arrival_confirmations = 0
+        self.distance_pid.reset()
+        self.last_update = None
+        self.fsm_pub.publish(String(data=new_state))
+        self.dashboard.event("FSM: %s -> %s (%s)" % (old_state, new_state, reason))
+        rospy.logwarn("Climb FSM: %s -> %s (%s)", old_state, new_state, reason)
+
+    def target_errors(self):
+        if self.odom is None or self.accepted_target is None:
+            return float("inf"), float("inf")
+        pose = self.odom.pose.pose
+        target = self.accepted_target.pose
+        position_error = math.sqrt(
+            (target.position.x - pose.position.x) ** 2 +
+            (target.position.y - pose.position.y) ** 2 +
+            (target.position.z - pose.position.z) ** 2)
+        yaw_error = abs(math.degrees(wrap_angle(
+            yaw_from_quaternion(target.orientation) -
+            yaw_from_quaternion(pose.orientation))))
+        return position_error, yaw_error
+
+    def update_fsm(self, now):
+        if self.fsm_state == self.TOWER_CLIMB and self.stop_latched:
+            self.transition(self.HUB_ESTIMATION_HOLD, "climb stop latched")
+
+        target_fresh = self.inspection_target_is_fresh(now)
+        if self.fsm_state == self.HUB_ESTIMATION_HOLD:
+            if target_fresh:
+                self.transition(self.HUB_ALIGNMENT, "stable hub target accepted")
+        elif self.fsm_state == self.HUB_ALIGNMENT:
+            if not target_fresh:
+                self.transition(self.HUB_ESTIMATION_HOLD, "hub target stale")
+            else:
+                position_error, yaw_error = self.target_errors()
+                arrived = (position_error <= abs(self.args.inspection_position_deadband) and
+                           (self.args.no_yaw_control or
+                            yaw_error <= abs(self.args.inspection_yaw_deadband_deg)))
+                self.arrival_confirmations = self.arrival_confirmations + 1 if arrived else 0
+                if self.arrival_confirmations >= max(
+                        1, self.args.inspection_arrival_confirmations):
+                    self.transition(self.HUB_DISTANCE_HOLD, "target reached and stable")
+        elif self.fsm_state == self.HUB_DISTANCE_HOLD:
+            if not target_fresh:
+                self.transition(self.HUB_ESTIMATION_HOLD, "hub target stale while holding")
+            elif self.target_errors()[0] > max(
+                    abs(self.args.inspection_hold_exit_distance),
+                    abs(self.args.inspection_position_deadband)):
+                self.transition(self.HUB_ALIGNMENT, "position left hold tolerance")
 
     def inputs_fresh(self, now):
         timeout = max(0.01, self.args.stale_timeout)
-        if self.odom is None:
-            return False
-        if (now - self.odom_time).to_sec() > timeout:
-            rospy.logwarn_throttle(1.0, "Tower-profile climb: odometry is stale")
+        if not self.odometry_is_fresh(now):
+            if self.odom is not None:
+                rospy.logwarn_throttle(1.0, "Tower-profile climb: odometry is stale")
             return False
         cloud_fresh = (self.cloud is not None and
                        (now - self.cloud_time).to_sec() <= timeout)
@@ -223,8 +455,11 @@ class TowerProfileVelocityClimb:
         rospy.loginfo("Front surface cloud: %s", self.args.front_cloud_topic)
         rospy.loginfo("Tower-model fallback: %s", self.args.profile_reference_topic)
         while not rospy.is_shutdown():
-            if self.inputs_fresh(rospy.Time.now()):
+            now = rospy.Time.now()
+            if self.inputs_fresh(now):
                 return
+            self.dashboard.render(now, self, Twist(), None, None, None,
+                                  "waiting_for_inputs", 0)
             self.rate.sleep()
 
     def wait_for_subscriber(self):
@@ -237,6 +472,8 @@ class TowerProfileVelocityClimb:
             if (rospy.Time.now() - start).to_sec() >= self.args.subscriber_timeout:
                 rospy.logwarn("No subscriber on %s; publishing anyway", self.vel_topic)
                 return
+            self.dashboard.render(rospy.Time.now(), self, Twist(), None, None, None,
+                                  "waiting_for_velocity_subscriber", 0)
             self.rate.sleep()
 
     def publish(self, twist):
@@ -276,6 +513,39 @@ class TowerProfileVelocityClimb:
                          abs(self.args.max_x_hold_speed))
         self.last_x_hold_velocity = velocity
         return velocity
+
+    def distance_control(self, distance, now):
+        """Return radial/normal speed and whether vertical climbing is unsafe."""
+        distance_error = self.args.surface_distance - distance
+        dt = 0.0 if self.last_update is None else (now - self.last_update).to_sec()
+        self.last_update = now
+        speed = 0.0 if abs(distance_error) <= abs(self.args.distance_deadband) else (
+            self.distance_pid.update(distance_error, dt))
+        too_close = (self.args.min_surface_distance > 0.0 and
+                     distance <= self.args.min_surface_distance)
+        if too_close:
+            speed = max(abs(speed), abs(self.args.max_horizontal_speed))
+        return speed, too_close, distance_error
+
+    def climb_vertical_speed(self, too_close):
+        if too_close:
+            return 0.0
+        return clamp(abs(self.args.ascend_speed), 0.0, abs(self.args.max_vertical_speed))
+
+    def yaw_rate_toward(self, target_x, target_y, pose):
+        if self.args.no_yaw_control:
+            return 0.0
+        target_yaw = math.atan2(target_y - pose.position.y, target_x - pose.position.x)
+        yaw_error = wrap_angle(target_yaw - yaw_from_quaternion(pose.orientation))
+        return clamp(self.args.yaw_kp * yaw_error,
+                     -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
+
+    def velocity_command(self, vx, vy, vz, yaw_rate, pose):
+        command = Twist()
+        command.linear.x, command.linear.y = self.output_xy(vx, vy, pose)
+        command.linear.z = vz
+        command.angular.z = yaw_rate
+        return command
 
     def front_plane(self, now, pose):
         """Fit the first sufficiently broad surface in the current view."""
@@ -343,36 +613,17 @@ class TowerProfileVelocityClimb:
 
     def make_front_plane_command(self, now, pose, plane):
         centroid, normal, distance, point_count = plane
-        distance_error = self.args.surface_distance - distance
-        dt = 0.0 if self.last_update is None else (now - self.last_update).to_sec()
-        self.last_update = now
-        speed = 0.0 if abs(distance_error) <= abs(self.args.distance_deadband) else (
-            self.distance_pid.update(distance_error, dt))
-        too_close = (self.args.min_surface_distance > 0.0 and
-                     distance <= self.args.min_surface_distance)
-        if too_close:
-            speed = max(abs(speed), abs(self.args.max_horizontal_speed))
+        speed, too_close, distance_error = self.distance_control(distance, now)
 
         normal_xy = np.asarray((normal[0], normal[1]))
         normal_xy /= np.linalg.norm(normal_xy)
         vx = speed * normal_xy[0] + self.x_hold_velocity(pose.position.x)
         vy = speed * normal_xy[1]
         vx, vy = limit_xy(vx, vy, abs(self.args.max_horizontal_speed))
-        vz = 0.0 if too_close else clamp(abs(self.args.ascend_speed), 0.0,
-                                         abs(self.args.max_vertical_speed))
+        vz = self.climb_vertical_speed(too_close)
         vx, vy, vz = limit_xyz(vx, vy, vz, abs(self.args.max_total_speed))
-
-        yaw_rate = 0.0
-        if not self.args.no_yaw_control:
-            target_yaw = math.atan2(centroid[1] - pose.position.y,
-                                    centroid[0] - pose.position.x)
-            yaw_error = wrap_angle(target_yaw - yaw_from_quaternion(pose.orientation))
-            yaw_rate = clamp(self.args.yaw_kp * yaw_error,
-                             -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
-        command = Twist()
-        command.linear.x, command.linear.y = self.output_xy(vx, vy, pose)
-        command.linear.z = vz
-        command.angular.z = yaw_rate
+        yaw_rate = self.yaw_rate_toward(centroid[0], centroid[1], pose)
+        command = self.velocity_command(vx, vy, vz, yaw_rate, pose)
         return command, distance, self.args.surface_distance, distance_error, point_count
 
     def make_tower_command(self, now):
@@ -394,16 +645,7 @@ class TowerProfileVelocityClimb:
             rospy.loginfo("Tower-profile side reference: (%.3f, %.3f)", radial_x, radial_y)
 
         surface_distance = max(0.0, centre_distance - tower_radius)
-        distance_error = self.args.surface_distance - surface_distance
-        dt = 0.0 if self.last_update is None else (now - self.last_update).to_sec()
-        self.last_update = now
-        radial_speed = 0.0 if abs(distance_error) <= abs(self.args.distance_deadband) else (
-            self.distance_pid.update(distance_error, dt))
-
-        too_close = (self.args.min_surface_distance > 0.0 and
-                     surface_distance <= self.args.min_surface_distance)
-        if too_close:
-            radial_speed = max(abs(radial_speed), abs(self.args.max_horizontal_speed))
+        radial_speed, too_close, distance_error = self.distance_control(surface_distance, now)
 
         # Keep the original side of the tower.  This removes tangential drift
         # while the radial PID controls the requested surface distance.
@@ -416,21 +658,10 @@ class TowerProfileVelocityClimb:
         vx += self.x_hold_velocity(pose.position.x)
         vy = radial_speed * radial_y + tangent_speed * tangent_y
         vx, vy = limit_xy(vx, vy, abs(self.args.max_horizontal_speed))
-        vz = 0.0 if too_close else clamp(abs(self.args.ascend_speed), 0.0,
-                                         abs(self.args.max_vertical_speed))
+        vz = self.climb_vertical_speed(too_close)
         vx, vy, vz = limit_xyz(vx, vy, vz, abs(self.args.max_total_speed))
-
-        yaw_rate = 0.0
-        if not self.args.no_yaw_control:
-            target_yaw = math.atan2(center_y - pose.position.y, center_x - pose.position.x)
-            yaw_error = wrap_angle(target_yaw - yaw_from_quaternion(pose.orientation))
-            yaw_rate = clamp(self.args.yaw_kp * yaw_error,
-                             -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
-
-        command = Twist()
-        command.linear.x, command.linear.y = self.output_xy(vx, vy, pose)
-        command.linear.z = vz
-        command.angular.z = yaw_rate
+        yaw_rate = self.yaw_rate_toward(center_x, center_y, pose)
+        command = self.velocity_command(vx, vy, vz, yaw_rate, pose)
         return command, surface_distance, self.args.surface_distance, distance_error
 
     def make_command(self, now):
@@ -445,7 +676,31 @@ class TowerProfileVelocityClimb:
             return command, distance, reference, error, "tower_fallback", 0
         return Twist(), None, None, None, "no_surface", 0
 
+    def make_inspection_command(self):
+        """Move only toward the stable blade-derived target after the climb has stopped."""
+        pose = self.odom.pose.pose
+        target = self.accepted_target.pose.position
+        error = np.asarray((target.x - pose.position.x,
+                            target.y - pose.position.y,
+                            target.z - pose.position.z), dtype=np.float64)
+        distance = float(np.linalg.norm(error))
+        velocity = np.zeros(3, dtype=np.float64)
+        if distance > abs(self.args.inspection_position_deadband):
+            velocity = self.args.inspection_position_kp * error
+            velocity = np.asarray(limit_xyz(velocity[0], velocity[1], velocity[2],
+                                             abs(self.args.max_total_speed)))
+        command = Twist()
+        command.linear.x, command.linear.y = self.output_xy(velocity[0], velocity[1], pose)
+        command.linear.z = velocity[2]
+        if not self.args.no_yaw_control:
+            yaw = yaw_from_quaternion(self.accepted_target.pose.orientation)
+            yaw_error = wrap_angle(yaw - yaw_from_quaternion(pose.orientation))
+            command.angular.z = clamp(self.args.yaw_kp * yaw_error,
+                                     -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
+        return command, distance
+
     def run(self):
+        self.dashboard.event("Starting; waiting for odometry and tower surface inputs")
         rospy.loginfo("Tower-profile climb: output=%s frame=%s", self.vel_topic, self.frame)
         self.wait_for_inputs()
         self.wait_for_subscriber()
@@ -460,17 +715,46 @@ class TowerProfileVelocityClimb:
                         self.odom.pose.pose.position.z >= self.args.target_height):
                     rospy.loginfo("Target height reached")
                     break
-                if not self.inputs_fresh(now):
+                if not self.odometry_is_fresh(now):
                     self.distance_pid.reset()
-                    self.publish(Twist())
+                    command = Twist()
+                    self.publish(command)
+                    self.dashboard.event("Odometry unavailable; commanding a safe hold")
+                    self.dashboard.render(now, self, command, None, None, None,
+                                          "odometry_unavailable_hold", 0)
+                    rospy.logwarn_throttle(1.0, "Climb FSM %s: odometry unavailable; holding",
+                                           self.fsm_state)
                     self.rate.sleep()
                     continue
 
-                command, distance, reference, error, source, point_count = self.make_command(now)
-                if self.stop_requested and not self.args.ignore_stop_signal:
-                    command.linear.z = 0.0
+                self.update_fsm(now)
+                if self.fsm_state == self.TOWER_CLIMB:
+                    if not self.inputs_fresh(now):
+                        command = Twist()
+                        distance = reference = error = None
+                        source = "tower_inputs_stale_hold"
+                        point_count = 0
+                    else:
+                        command, distance, reference, error, source, point_count = self.make_command(now)
+                elif self.fsm_state == self.HUB_ESTIMATION_HOLD:
+                    command = Twist()
+                    distance = reference = error = None
+                    source = "hub_estimation_hold"
+                    point_count = 0
+                else:
+                    command, target_error = self.make_inspection_command()
+                    distance = target_error
+                    reference = 0.0
+                    error = target_error
+                    source = self.fsm_state.lower()
+                    point_count = 0
                 self.publish(command)
-                if distance is not None:
+                self.dashboard.render(now, self, command, distance, reference, error,
+                                      source, point_count)
+                # The dashboard already shows this high-rate telemetry.  Do
+                # not append the former line-based status underneath it in an
+                # interactive terminal; redirected logs retain the text form.
+                if not self.dashboard.enabled and distance is not None:
                     rospy.loginfo_throttle(
                         0.5,
                         "tower profile vel %s source=%s points=%d: vx=%.2f vy=%.2f vz=%.2f dist=%.2f ref=%.2f err=%.2f x_err=%.2f x_hold_v=%.2f",
@@ -478,8 +762,9 @@ class TowerProfileVelocityClimb:
                         command.linear.x, command.linear.y, command.linear.z,
                         distance, reference, error,
                         self.last_x_hold_error, self.last_x_hold_velocity)
-                else:
-                    rospy.logwarn_throttle(1.0, "tower profile vel: no usable front surface; holding")
+                elif not self.dashboard.enabled:
+                    rospy.loginfo_throttle(1.0, "Climb FSM %s source=%s: holding",
+                                           self.fsm_state, source)
                 self.rate.sleep()
         finally:
             self.publish_zero_burst()

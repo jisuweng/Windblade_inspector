@@ -1,2 +1,2 @@
 #!/bin/bash
-gnome-terminal --window --title="风机停机" --command "bash -c 'source ~/WTBinspector_ws/devel/setup.bash; rosrun fans_move stop_fans.py; exec bash'"
+gnome-terminal --window --title="风机指定停机角度" --command "bash -c 'source ~/WTBinspector_ws/devel/setup.bash; python3 ~/WTBinspector_ws/scripts/fan_stop_angle.py; exec bash'"

@@ -71,6 +71,24 @@ def run():
                                        np.asarray((model.center_xy[0], model.center_xy[1], test_z)))
     if not node.tower_frozen:
         raise RuntimeError("persistent layered cloud did not freeze model")
+
+    # 默认薄壳过滤必须删除塔筒表面，同时保留与塔筒投影完全重合、
+    # 位于圆柱内部的停机叶片回波；实体过滤会把该叶片一起删除。
+    radius, _ = model.radius_for_bin(test_bin, args)
+    overlap_points = np.asarray((
+        (model.center_xy[0] + radius, model.center_xy[1], test_z),
+        (model.center_xy[0] + 0.25 * radius, model.center_xy[1], test_z),
+        (model.center_xy[0] + radius + 1.0, model.center_xy[1], test_z),
+    ), dtype=np.float64)
+    args.remove_solid_tower = False
+    shell_mask = node.filter_mask(overlap_points)
+    if shell_mask.tolist() != [True, False, False]:
+        raise RuntimeError("shell-only filtering did not preserve overlapping blade interior")
+    args.remove_solid_tower = True
+    solid_mask = node.filter_mask(overlap_points)
+    if solid_mask.tolist() != [True, True, False]:
+        raise RuntimeError("solid tower filtering regression")
+    args.remove_solid_tower = False
     print("automatic tower profile test passed")
 
 

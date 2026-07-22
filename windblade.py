@@ -145,7 +145,7 @@ SCRIPT_DETAILS = (
     (("指定高度", "飞到", "80m", "向上飞", "上升", "climb", "px4ctrl持续"), ("飞行控制", "输入高度后 px4ctrl 飞到目标高度悬停", COLORS["accent"])),
     (("2m", "悬停", "hover", "quick_takeoff"), ("飞行控制", "快速起飞并在 2m 处悬停", COLORS["accent"])),
     (("keyboard", "起飞", "takeoff"), ("飞行控制", "启动键盘控制与起飞流程", COLORS["accent"])),
-    (("停机", "停桨", "停止", "stop"), ("风机控制", "瞬时停止风机桨叶旋转", COLORS["danger"])),
+    (("停机", "停桨", "停止", "stop"), ("风机控制", "设置指定停机角度并锁定桨叶", COLORS["danger"])),
 )
 
 
