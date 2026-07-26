@@ -59,6 +59,13 @@ public:
                         const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world,
                         double max_ray_length);
 
+  // 删除传感器局部窗口以外的体素。半径/上下距离为非正时，对应维度不裁剪。
+  // 返回被释放的 occupied/free/unknown 体素总数。
+  std::size_t pruneOutsideWindow(const Eigen::Vector3d& center,
+                                 double radius_xy,
+                                 double below,
+                                 double above);
+
   std::vector<Eigen::Vector3d> getOccupiedCenters() const;
 
   std::vector<Eigen::Vector3d> getFreeCenters() const;

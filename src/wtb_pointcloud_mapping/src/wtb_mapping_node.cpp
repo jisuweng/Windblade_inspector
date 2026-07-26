@@ -76,7 +76,15 @@ void WTBMappingNode::initializeRos()
   {
     ROS_INFO_STREAM("[WTBMapping] occupancy input (tower removed): "
                     << config_.occupancy_grid.filtered_cloud_topic);
+    ROS_INFO_STREAM("[WTBMapping] occupancy sliding window: xy="
+                    << config_.occupancy_grid.window_radius_xy << "m below="
+                    << config_.occupancy_grid.window_below << "m above="
+                    << config_.occupancy_grid.window_above << "m (0=unbounded)");
   }
+  ROS_INFO_STREAM("[WTBMapping] global-cloud sliding window: xy="
+                  << config_.global_cloud.window_radius_xy << "m below="
+                  << config_.global_cloud.window_below << "m above="
+                  << config_.global_cloud.window_above << "m (0=unbounded)");
   if (config_.path.enable)
   {
     ROS_INFO_STREAM("[WTBMapping] publishing UAV path: " << config_.path.topic

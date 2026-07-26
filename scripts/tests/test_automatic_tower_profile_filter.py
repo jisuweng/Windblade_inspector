@@ -50,6 +50,37 @@ def run():
     node.occlusion_outer_fraction = 0.0
     node.occlusion_missing_bins = node.occlusion_jump_bins = node.occlusion_signals = 0
     node.state = "LEARNING_TOWER"
+    axis_reference = node.tower_axis_reference_point()
+    expected_top_z = (model.origin_z +
+                      (max(model.confirmed) + 0.5) * model.bin_size)
+    if (axis_reference is None or
+            np.linalg.norm(axis_reference[:2] - model.center_xy) > 1.0e-12 or
+            abs(axis_reference[2] - expected_top_z) > 1.0e-12):
+        raise RuntimeError("tower-axis rest-angle reference is incorrect")
+
+    class Recorder:
+        def __init__(self):
+            self.messages = []
+
+        def publish(self, message):
+            self.messages.append(message)
+
+    node.axis_reference_generation = 37
+    node.axis_reference_pub = Recorder()
+    node.axis_reference_identity_pub = Recorder()
+    reference_stamp = __import__("rospy").Time(123, 456)
+    node.publish_axis_reference(reference_stamp, "/map")
+    published_reference = node.axis_reference_pub.messages[-1]
+    published_identity = node.axis_reference_identity_pub.messages[-1]
+    if (published_identity.seq != 37 or
+            published_identity.stamp != published_reference.header.stamp or
+            published_identity.frame_id != published_reference.header.frame_id or
+            published_identity.frame_id != "map"):
+        raise RuntimeError("tower-axis reference identity was not committed atomically")
+    node._publish_axis_reference_invalid(reference_stamp)
+    if (node.axis_reference_identity_pub.messages[-1].seq != 0 or
+            not math.isnan(node.axis_reference_pub.messages[-1].point.x)):
+        raise RuntimeError("tower-axis reference invalidation did not clear latched state")
     test_bin = max(model.confirmed) - 2
     test_z = model.origin_z + (test_bin + 0.5) * model.bin_size
     normal_cloud = upper_tower[np.abs(upper_tower[:, 2] - test_z) <= 3.0]

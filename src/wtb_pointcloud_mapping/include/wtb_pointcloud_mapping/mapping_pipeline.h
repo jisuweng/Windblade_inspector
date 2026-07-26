@@ -69,6 +69,9 @@ private:
   bool occupancy_enable_ = true;
   bool publish_free_cloud_ = false;
   double occupancy_max_ray_length_ = 80.0;
+  double occupancy_window_radius_xy_ = 0.0;
+  double occupancy_window_below_ = 0.0;
+  double occupancy_window_above_ = 0.0;
 
   ros::Duration global_publish_period_;
   ros::Duration occupancy_publish_period_;

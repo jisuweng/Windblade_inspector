@@ -13,6 +13,7 @@ import math
 import re
 import shutil
 import sys
+import threading
 
 import numpy as np
 import rospy
@@ -20,7 +21,7 @@ from geometry_msgs.msg import PointStamped, PoseStamped, Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2
 import sensor_msgs.point_cloud2 as pc2
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Header, String
 
 
 def parse_args():
@@ -33,7 +34,15 @@ def parse_args():
                         help="Latched Bool transition from tower climb to hub-estimation hold.")
     parser.add_argument("--inspection-target-topic", default="/wtb/blade_inspection/target_pose",
                         help="PoseStamped target produced by blade inspection after climb stop.")
+    parser.add_argument("--inspection-target-identity-topic",
+                        default="/wtb/blade_inspection/target_identity",
+                        help=("Top-level std_msgs/Header carrying target business ID "
+                              "and immutable target stamp."))
     parser.add_argument("--inspection-target-ready-topic", default="/wtb/blade_inspection/target_ready")
+    parser.add_argument("--inspection-target-reached-topic",
+                        default="/wtb/blade_inspection/target_reached_id",
+                        help=("Top-level std_msgs/Header ACK echoing the complete "
+                              "target identity after reach."))
     parser.add_argument("--fsm-status-topic", default="/wtb/climb/fsm_state")
     parser.add_argument("--ignore-stop-signal", action="store_true",
                         help="Keep climbing even when --stop-topic becomes true.")
@@ -81,9 +90,12 @@ def parse_args():
     parser.add_argument("--inspection-position-deadband", type=float, default=0.20)
     parser.add_argument("--inspection-target-confirmations", type=int, default=3,
                         help="Consecutive geometrically consistent target messages before alignment.")
-    parser.add_argument("--inspection-target-max-jump", type=float, default=0.50)
-    parser.add_argument("--inspection-target-max-yaw-jump-deg", type=float, default=10.0)
+    parser.add_argument("--inspection-same-id-position-tolerance", type=float, default=0.01,
+                        help="Maximum numerical drift allowed for one immutable target ID.")
+    parser.add_argument("--inspection-same-id-yaw-tolerance-deg", type=float, default=0.10)
     parser.add_argument("--inspection-arrival-confirmations", type=int, default=15)
+    parser.add_argument("--inspection-ack-repeat-period", type=float, default=0.50,
+                        help="Repeat an idempotent reached-ID ACK while holding.")
     parser.add_argument("--inspection-yaw-deadband-deg", type=float, default=5.0)
     parser.add_argument("--inspection-hold-exit-distance", type=float, default=0.50)
     parser.add_argument("--yaw-kp", type=float, default=1.2)
@@ -123,8 +135,14 @@ def limit_xyz(vx, vy, vz, limit):
 
 
 def yaw_from_quaternion(q):
-    return math.atan2(2.0 * (q.w * q.z + q.x * q.y),
-                      1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+    values = np.asarray((q.x, q.y, q.z, q.w), dtype=np.float64)
+    norm = float(np.linalg.norm(values))
+    if (not np.all(np.isfinite(values)) or not math.isfinite(norm) or
+            norm <= 1.0e-9):
+        return float("nan")
+    x, y, z, w = values / norm
+    return math.atan2(2.0 * (w * z + x * y),
+                      1.0 - 2.0 * (y * y + z * z))
 
 
 def wrap_angle(angle):
@@ -254,6 +272,9 @@ class TowerProfileVelocityClimb:
 
     def __init__(self, args):
         self.args = args
+        # ROS订阅回调与主控制循环运行于不同线程；目标/里程计/FSM字段必须
+        # 作为一个状态快照读写，避免ready回调在控制计算中途清空目标。
+        self._state_lock = threading.RLock()
         self.rate = rospy.Rate(args.rate)
         self.vel_topic = args.vel_topic or "/xtdrone/{}/cmd_vel_enu".format(args.vehicle)
         self.frame = self.resolve_frame(args.frame, self.vel_topic)
@@ -271,9 +292,15 @@ class TowerProfileVelocityClimb:
         self.fsm_state = self.TOWER_CLIMB
         self.inspection_target_ready = False
         self.target_candidate = None
+        self.target_candidate_id = None
         self.target_confirmations = 0
+        self.target_identity = None
         self.accepted_target = None
+        self.accepted_target_id = None
         self.accepted_target_time = rospy.Time(0)
+        self.last_acknowledged_target_id = None
+        self.last_ack_publish_time = rospy.Time(0)
+        self.target_switch_pending = False
         self.arrival_confirmations = 0
         self.distance_pid = PID(args.kp, args.ki, args.kd, args.integral_limit)
         self.last_update = None
@@ -287,8 +314,13 @@ class TowerProfileVelocityClimb:
         self.stop_sub = rospy.Subscriber(args.stop_topic, Bool, self.stop_cb, queue_size=1)
         self.inspection_target_sub = rospy.Subscriber(
             args.inspection_target_topic, PoseStamped, self.inspection_target_cb, queue_size=1)
+        self.inspection_target_identity_sub = rospy.Subscriber(
+            args.inspection_target_identity_topic, Header,
+            self.inspection_target_identity_cb, queue_size=1)
         self.inspection_ready_sub = rospy.Subscriber(
             args.inspection_target_ready_topic, Bool, self.inspection_ready_cb, queue_size=1)
+        self.inspection_reached_pub = rospy.Publisher(
+            args.inspection_target_reached_topic, Header, queue_size=1)
         self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
         self.fsm_pub = rospy.Publisher(args.fsm_status_topic, String, queue_size=1, latch=True)
         self.fsm_pub.publish(String(data=self.fsm_state))
@@ -299,30 +331,131 @@ class TowerProfileVelocityClimb:
             return frame_arg
         return "flu" if vel_topic.endswith("_flu") or "/cmd_vel_flu" in vel_topic else "enu"
 
+    @staticmethod
+    def pose_is_finite(pose):
+        values = np.asarray((
+            pose.position.x, pose.position.y, pose.position.z,
+            pose.orientation.x, pose.orientation.y,
+            pose.orientation.z, pose.orientation.w), dtype=np.float64)
+        quaternion_norm = float(np.linalg.norm(values[3:]))
+        return bool(np.all(np.isfinite(values)) and
+                    math.isfinite(quaternion_norm) and
+                    quaternion_norm > 1.0e-9)
+
     def odom_cb(self, msg):
-        self.odom = msg
-        self.odom_time = rospy.Time.now()
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        if not frame or not self.pose_is_finite(msg.pose.pose):
+            rospy.logerr_throttle(
+                1.0, "Ignoring invalid odometry: frame=%s finite_pose=%s",
+                frame or "<empty>", self.pose_is_finite(msg.pose.pose))
+            return
+        msg.header.frame_id = frame
+        with self._state_lock:
+            self.odom = msg
+            self.odom_time = rospy.Time.now()
 
     def reference_cb(self, msg):
-        self.reference = msg
-        self.reference_time = rospy.Time.now()
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        values = np.asarray(
+            (msg.point.x, msg.point.y, msg.point.z), dtype=np.float64)
+        if not frame or not np.all(np.isfinite(values)):
+            rospy.logerr_throttle(
+                1.0, "Ignoring invalid tower reference: frame=%s",
+                frame or "<empty>")
+            return
+        msg.header.frame_id = frame
+        with self._state_lock:
+            self.reference = msg
+            self.reference_time = rospy.Time.now()
 
     def cloud_cb(self, msg):
-        self.cloud = msg
-        self.cloud_time = rospy.Time.now()
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        if not frame:
+            rospy.logerr_throttle(1.0, "Ignoring front cloud with empty frame")
+            return
+        msg.header.frame_id = frame
+        with self._state_lock:
+            self.cloud = msg
+            self.cloud_time = rospy.Time.now()
 
     def stop_cb(self, msg):
-        if msg.data and not self.stop_latched and not self.args.ignore_stop_signal:
-            self.stop_latched = True
-            self.dashboard.event("Climb-stop trigger latched; holding for hub estimation")
-            rospy.logwarn("Climb stop trigger latched; entering hub-estimation hold")
+        with self._state_lock:
+            if msg.data and not self.stop_latched and not self.args.ignore_stop_signal:
+                self.stop_latched = True
+                self.dashboard.event("Climb-stop trigger latched; holding for hub estimation")
+                rospy.logwarn("Climb stop trigger latched; entering hub-estimation hold")
+
+    def inspection_target_identity_cb(self, msg):
+        target_id = int(msg.seq)
+        stamp_ns = int(msg.stamp.to_nsec())
+        frame = str(msg.frame_id or "").lstrip("/")
+        with self._state_lock:
+            if not self.inspection_target_ready or not self.stop_latched:
+                return
+            odom_frame = (str(self.odom.header.frame_id or "").lstrip("/")
+                          if self.odom is not None else "")
+            if (target_id <= 0 or stamp_ns <= 0 or not frame or
+                    not odom_frame or frame != odom_frame):
+                self.target_identity = None
+                self.target_switch_pending = self.accepted_target is not None
+                rospy.logerr_throttle(
+                    1.0, "Rejected target identity: id=%d stamp=%d frame=%s odom=%s",
+                    target_id, stamp_ns, frame or "<empty>",
+                    odom_frame or "<empty>")
+                return
+            if (self.accepted_target_id is not None and
+                    target_id == self.accepted_target_id and
+                    self.accepted_target is not None and
+                    stamp_ns != int(self.accepted_target.header.stamp.to_nsec())):
+                self.target_identity = None
+                self.target_switch_pending = True
+                rospy.logerr_throttle(
+                    1.0, "Rejected reused inspection target id=%d with a new stamp",
+                    target_id)
+                return
+            self.target_identity = (target_id, stamp_ns, frame)
+            if (self.accepted_target_id is not None and
+                    self.accepted_target_id != target_id):
+                self.target_switch_pending = True
 
     def inspection_target_cb(self, msg):
         received_at = rospy.Time.now()
-        if not self.inspection_target_ready or not self.stop_latched:
-            return
-        if self.target_candidate is None:
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        stamp_ns = int(msg.header.stamp.to_nsec())
+        with self._state_lock:
+            if not self.inspection_target_ready or not self.stop_latched:
+                return
+            odom_frame = (str(self.odom.header.frame_id or "").lstrip("/")
+                          if self.odom is not None else "")
+            if (not self.pose_is_finite(msg.pose) or not frame or stamp_ns <= 0 or
+                    not odom_frame or frame != odom_frame):
+                self.target_switch_pending = self.accepted_target is not None
+                rospy.logerr_throttle(
+                    1.0, "Rejected invalid inspection target pose: frame=%s odom=%s",
+                    frame or "<empty>", odom_frame or "<empty>")
+                return
+            if (self.target_identity is None or
+                    self.target_identity[1] != stamp_ns or
+                    self.target_identity[2] != frame):
+                # identity和Pose来自不同ROS连接，短暂乱序时等待下一次心跳；
+                # stamp绑定可保证绝不会把旧位姿配给新ID。
+                rospy.logwarn_throttle(
+                    1.0, "Waiting for matching target identity for stamp=%d", stamp_ns)
+                return
+            msg.header.frame_id = frame
+            self._accept_inspection_target_sample(
+                msg, self.target_identity[0], received_at)
+
+    def _accept_inspection_target_sample(self, msg, target_id, received_at):
+        """Accept one pose+identity sample. Caller holds _state_lock."""
+        is_new_id = (self.target_candidate is None or
+                     self.target_candidate_id != target_id)
+        if is_new_id:
             self.target_confirmations = 1
+            self.arrival_confirmations = 0
+            self.target_switch_pending = (
+                self.accepted_target_id is not None and
+                self.accepted_target_id != target_id)
         else:
             old = self.target_candidate.pose.position
             new = msg.pose.position
@@ -332,41 +465,115 @@ class TowerProfileVelocityClimb:
             old_yaw = yaw_from_quaternion(self.target_candidate.pose.orientation)
             new_yaw = yaw_from_quaternion(msg.pose.orientation)
             yaw_jump = abs(math.degrees(wrap_angle(new_yaw - old_yaw)))
-            if (position_jump <= abs(self.args.inspection_target_max_jump) and
-                    yaw_jump <= abs(self.args.inspection_target_max_yaw_jump_deg)):
-                self.target_confirmations += 1
-            else:
+            if (position_jump > abs(
+                    self.args.inspection_same_id_position_tolerance) or
+                    yaw_jump > abs(
+                        self.args.inspection_same_id_yaw_tolerance_deg)):
+                self.arrival_confirmations = 0
+                self.target_switch_pending = True
+                if self.accepted_target_id == target_id:
+                    # 已接受ID的位姿不可变；继续保持已接受快照但立即停机。
+                    self.target_confirmations = 0
+                    self.dashboard.event(
+                        "Rejected mutable inspection target id=%d" % target_id)
+                    rospy.logerr_throttle(
+                        1.0, "Inspection target id=%d changed in place: %.3fm %.3fdeg; "
+                        "a new ID is required", target_id, position_jump, yaw_jump)
+                    return
+                # 新ID仍在跨topic确认期；一次乱序样本只重置候选，不会死锁。
+                self.target_candidate = msg
+                self.target_candidate_id = target_id
                 self.target_confirmations = 1
-                self.dashboard.event("Inspection target changed; checking stability again")
-                rospy.logwarn("Inspection target changed: position=%.2fm yaw=%.1fdeg; verifying again",
-                              position_jump, yaw_jump)
+                return
+            self.target_confirmations += 1
         self.target_candidate = msg
-        if self.target_confirmations >= max(1, self.args.inspection_target_confirmations):
-            self.accepted_target = msg
+        self.target_candidate_id = target_id
+        if self.target_confirmations >= max(
+                1, self.args.inspection_target_confirmations):
+            accepted_new_id = self.accepted_target_id != target_id
+            if accepted_new_id:
+                self.accepted_target = msg
+                self.accepted_target_id = target_id
+            # 同一 ID 的心跳只刷新时效，绝不改写已经接受的目标位姿。
             self.accepted_target_time = received_at
+            self.target_switch_pending = False
+            if accepted_new_id:
+                self.arrival_confirmations = 0
+                self.dashboard.event(
+                    "Accepted inspection target id=%d" % target_id)
+                rospy.loginfo("Accepted inspection target id=%d", target_id)
 
     def inspection_ready_cb(self, msg):
-        self.inspection_target_ready = bool(msg.data)
-        if not self.inspection_target_ready:
-            self.target_candidate = None
-            self.target_confirmations = 0
+        with self._state_lock:
+            self.inspection_target_ready = bool(msg.data)
+            if not self.inspection_target_ready:
+                self.target_identity = None
+                self.target_candidate = None
+                self.target_candidate_id = None
+                self.target_confirmations = 0
+                self.accepted_target = None
+                self.accepted_target_id = None
+                self.accepted_target_time = rospy.Time(0)
+                self.last_acknowledged_target_id = None
+                self.last_ack_publish_time = rospy.Time(0)
+                self.target_switch_pending = False
+                self.arrival_confirmations = 0
+
+    def acknowledge_inspection_target(self, force=False):
+        """发布完整且幂等的到位身份；保持阶段低频重发以抵抗消息丢失。"""
+        with self._state_lock:
+            if self.accepted_target_id is None or self.accepted_target is None:
+                return
+            target_id = int(self.accepted_target_id)
+            if self.last_acknowledged_target_id == target_id and not force:
+                return
+            target_stamp = self.accepted_target.header.stamp
+            target_frame = str(
+                self.accepted_target.header.frame_id or "").lstrip("/")
+            if target_id <= 0 or target_stamp.to_nsec() <= 0 or not target_frame:
+                rospy.logerr_throttle(
+                    1.0, "Cannot ACK invalid inspection identity: id=%d frame=%s",
+                    target_id, target_frame or "<empty>")
+                return
+            acknowledgement = Header()
+            acknowledgement.seq = target_id
+            acknowledgement.stamp = target_stamp
+            acknowledgement.frame_id = target_frame
+            self.inspection_reached_pub.publish(acknowledgement)
+            self.last_acknowledged_target_id = target_id
+            self.last_ack_publish_time = rospy.Time.now()
+            self.dashboard.event("Inspection target id=%d reached" % target_id)
+            rospy.loginfo_throttle(
+                1.0, "Inspection target id=%d reached; ACK published", target_id)
 
     def inspection_target_is_fresh(self, now):
-        if self.accepted_target is None:
-            return False
-        if (now - self.accepted_target_time).to_sec() > max(0.01, self.args.stale_timeout):
-            return False
-        target_frame = self.accepted_target.header.frame_id
-        odom_frame = self.odom.header.frame_id if self.odom is not None else ""
-        if target_frame and odom_frame and target_frame != odom_frame:
-            rospy.logerr_throttle(1.0, "Inspection target frame mismatch: odom=%s target=%s",
-                                  odom_frame, target_frame)
-            return False
-        return True
+        with self._state_lock:
+            if self.accepted_target is None or self.target_switch_pending:
+                return False
+            target_age = (now - self.accepted_target_time).to_sec()
+            if target_age < 0.0 or target_age > max(
+                    0.01, self.args.stale_timeout):
+                return False
+            target_frame = str(
+                self.accepted_target.header.frame_id or "").lstrip("/")
+            odom_frame = (str(self.odom.header.frame_id or "").lstrip("/")
+                          if self.odom is not None else "")
+            if (not target_frame or not odom_frame or target_frame != odom_frame or
+                    not self.pose_is_finite(self.accepted_target.pose) or
+                    self.odom is None or not self.pose_is_finite(self.odom.pose.pose)):
+                rospy.logerr_throttle(
+                    1.0, "Inspection target/odometry invalid: odom_frame=%s target_frame=%s",
+                    odom_frame or "<empty>", target_frame or "<empty>")
+                return False
+            return True
 
     def odometry_is_fresh(self, now):
-        return (self.odom is not None and
-                (now - self.odom_time).to_sec() <= max(0.01, self.args.stale_timeout))
+        with self._state_lock:
+            age = (now - self.odom_time).to_sec()
+            return (self.odom is not None and
+                    bool(str(self.odom.header.frame_id or "").lstrip("/")) and
+                    self.pose_is_finite(self.odom.pose.pose) and 0.0 <= age <= max(
+                        0.01, self.args.stale_timeout))
 
     def transition(self, new_state, reason):
         if new_state == self.fsm_state:
@@ -381,46 +588,66 @@ class TowerProfileVelocityClimb:
         rospy.logwarn("Climb FSM: %s -> %s (%s)", old_state, new_state, reason)
 
     def target_errors(self):
-        if self.odom is None or self.accepted_target is None:
-            return float("inf"), float("inf")
-        pose = self.odom.pose.pose
-        target = self.accepted_target.pose
-        position_error = math.sqrt(
-            (target.position.x - pose.position.x) ** 2 +
-            (target.position.y - pose.position.y) ** 2 +
-            (target.position.z - pose.position.z) ** 2)
-        yaw_error = abs(math.degrees(wrap_angle(
-            yaw_from_quaternion(target.orientation) -
-            yaw_from_quaternion(pose.orientation))))
-        return position_error, yaw_error
+        with self._state_lock:
+            if (self.odom is None or self.accepted_target is None or
+                    not self.pose_is_finite(self.odom.pose.pose) or
+                    not self.pose_is_finite(self.accepted_target.pose)):
+                return float("inf"), float("inf")
+            pose = self.odom.pose.pose
+            target = self.accepted_target.pose
+            position_error = math.sqrt(
+                (target.position.x - pose.position.x) ** 2 +
+                (target.position.y - pose.position.y) ** 2 +
+                (target.position.z - pose.position.z) ** 2)
+            yaw_error = abs(math.degrees(wrap_angle(
+                yaw_from_quaternion(target.orientation) -
+                yaw_from_quaternion(pose.orientation))))
+            return position_error, yaw_error
 
     def update_fsm(self, now):
-        if self.fsm_state == self.TOWER_CLIMB and self.stop_latched:
-            self.transition(self.HUB_ESTIMATION_HOLD, "climb stop latched")
+        with self._state_lock:
+            if self.fsm_state == self.TOWER_CLIMB and self.stop_latched:
+                self.transition(self.HUB_ESTIMATION_HOLD, "climb stop latched")
 
-        target_fresh = self.inspection_target_is_fresh(now)
-        if self.fsm_state == self.HUB_ESTIMATION_HOLD:
-            if target_fresh:
-                self.transition(self.HUB_ALIGNMENT, "stable hub target accepted")
-        elif self.fsm_state == self.HUB_ALIGNMENT:
-            if not target_fresh:
-                self.transition(self.HUB_ESTIMATION_HOLD, "hub target stale")
-            else:
-                position_error, yaw_error = self.target_errors()
-                arrived = (position_error <= abs(self.args.inspection_position_deadband) and
-                           (self.args.no_yaw_control or
-                            yaw_error <= abs(self.args.inspection_yaw_deadband_deg)))
-                self.arrival_confirmations = self.arrival_confirmations + 1 if arrived else 0
-                if self.arrival_confirmations >= max(
-                        1, self.args.inspection_arrival_confirmations):
-                    self.transition(self.HUB_DISTANCE_HOLD, "target reached and stable")
-        elif self.fsm_state == self.HUB_DISTANCE_HOLD:
-            if not target_fresh:
-                self.transition(self.HUB_ESTIMATION_HOLD, "hub target stale while holding")
-            elif self.target_errors()[0] > max(
-                    abs(self.args.inspection_hold_exit_distance),
-                    abs(self.args.inspection_position_deadband)):
-                self.transition(self.HUB_ALIGNMENT, "position left hold tolerance")
+            target_fresh = self.inspection_target_is_fresh(now)
+            if self.fsm_state == self.HUB_ESTIMATION_HOLD:
+                if target_fresh:
+                    self.transition(self.HUB_ALIGNMENT, "stable hub target accepted")
+            elif self.fsm_state == self.HUB_ALIGNMENT:
+                if not target_fresh:
+                    self.transition(self.HUB_ESTIMATION_HOLD, "hub target stale")
+                else:
+                    position_error, yaw_error = self.target_errors()
+                    arrived = (
+                        position_error <= abs(
+                            self.args.inspection_position_deadband) and
+                        (self.args.no_yaw_control or
+                         yaw_error <= abs(
+                             self.args.inspection_yaw_deadband_deg)))
+                    self.arrival_confirmations = (
+                        self.arrival_confirmations + 1 if arrived else 0)
+                    if self.arrival_confirmations >= max(
+                            1, self.args.inspection_arrival_confirmations):
+                        self.acknowledge_inspection_target()
+                        self.transition(
+                            self.HUB_DISTANCE_HOLD, "target reached and stable")
+            elif self.fsm_state == self.HUB_DISTANCE_HOLD:
+                if not target_fresh:
+                    self.transition(
+                        self.HUB_ESTIMATION_HOLD, "hub target stale while holding")
+                elif self.accepted_target_id != self.last_acknowledged_target_id:
+                    # 即使新目标与旧目标位置几乎相同，也必须重新完成一次到位握手，
+                    # 外层 Fermat 迭代才可使用到位后的新地图。
+                    self.transition(
+                        self.HUB_ALIGNMENT, "new numbered inspection target")
+                elif self.target_errors()[0] > max(
+                        abs(self.args.inspection_hold_exit_distance),
+                        abs(self.args.inspection_position_deadband)):
+                    self.transition(
+                        self.HUB_ALIGNMENT, "position left hold tolerance")
+                elif (now - self.last_ack_publish_time).to_sec() >= max(
+                        0.05, abs(self.args.inspection_ack_repeat_period)):
+                    self.acknowledge_inspection_target(force=True)
 
     def inputs_fresh(self, now):
         timeout = max(0.01, self.args.stale_timeout)
@@ -428,10 +655,13 @@ class TowerProfileVelocityClimb:
             if self.odom is not None:
                 rospy.logwarn_throttle(1.0, "Tower-profile climb: odometry is stale")
             return False
-        cloud_fresh = (self.cloud is not None and
-                       (now - self.cloud_time).to_sec() <= timeout)
-        reference_fresh = (self.reference is not None and
-                           (now - self.reference_time).to_sec() <= timeout)
+        cloud_age = ((now - self.cloud_time).to_sec()
+                     if self.cloud is not None else float("inf"))
+        reference_age = ((now - self.reference_time).to_sec()
+                         if self.reference is not None else float("inf"))
+        cloud_fresh = self.cloud is not None and 0.0 <= cloud_age <= timeout
+        reference_fresh = (
+            self.reference is not None and 0.0 <= reference_age <= timeout)
         if not cloud_fresh and not reference_fresh:
             rospy.logwarn_throttle(1.0, "Tower-profile climb: no fresh front cloud or tower model")
             return False
@@ -445,7 +675,8 @@ class TowerProfileVelocityClimb:
     def reference_is_fresh(self, now):
         if self.reference is None:
             return False
-        if (now - self.reference_time).to_sec() > max(0.01, self.args.stale_timeout):
+        age = (now - self.reference_time).to_sec()
+        if age < 0.0 or age > max(0.01, self.args.stale_timeout):
             rospy.logwarn_throttle(1.0, "Tower-profile climb: tower model reference is stale")
             return False
         return True
@@ -456,11 +687,20 @@ class TowerProfileVelocityClimb:
         rospy.loginfo("Tower-model fallback: %s", self.args.profile_reference_topic)
         while not rospy.is_shutdown():
             now = rospy.Time.now()
-            if self.inputs_fresh(now):
+            if self.startup_inputs_ready(now):
                 return
             self.dashboard.render(now, self, Twist(), None, None, None,
                                   "waiting_for_inputs", 0)
             self.rate.sleep()
+
+    def startup_inputs_ready(self, now):
+        """Allow a post-stop restart to enter HOLD without stale climb inputs."""
+        # /wtb/climb/stop是latched。节点若在停机后重启，只需新鲜里程计
+        # 即可直接进入安全HOLD；不能再等待可能已停止更新的爬升点云。
+        with self._state_lock:
+            stopped = self.stop_latched
+        return ((stopped and self.odometry_is_fresh(now)) or
+                self.inputs_fresh(now))
 
     def wait_for_subscriber(self):
         if self.args.subscriber_timeout <= 0.0 or self.args.dry_run:
@@ -551,7 +791,8 @@ class TowerProfileVelocityClimb:
         """Fit the first sufficiently broad surface in the current view."""
         if not self.args.front_plane_enabled or self.cloud is None:
             return None
-        if (now - self.cloud_time).to_sec() > max(0.01, self.args.stale_timeout):
+        cloud_age = (now - self.cloud_time).to_sec()
+        if cloud_age < 0.0 or cloud_age > max(0.01, self.args.stale_timeout):
             return None
         if self.cloud.header.frame_id and self.odom.header.frame_id and (
                 self.cloud.header.frame_id != self.odom.header.frame_id):
@@ -678,26 +919,42 @@ class TowerProfileVelocityClimb:
 
     def make_inspection_command(self):
         """Move only toward the stable blade-derived target after the climb has stopped."""
-        pose = self.odom.pose.pose
-        target = self.accepted_target.pose.position
-        error = np.asarray((target.x - pose.position.x,
-                            target.y - pose.position.y,
-                            target.z - pose.position.z), dtype=np.float64)
-        distance = float(np.linalg.norm(error))
-        velocity = np.zeros(3, dtype=np.float64)
-        if distance > abs(self.args.inspection_position_deadband):
-            velocity = self.args.inspection_position_kp * error
-            velocity = np.asarray(limit_xyz(velocity[0], velocity[1], velocity[2],
-                                             abs(self.args.max_total_speed)))
-        command = Twist()
-        command.linear.x, command.linear.y = self.output_xy(velocity[0], velocity[1], pose)
-        command.linear.z = velocity[2]
-        if not self.args.no_yaw_control:
-            yaw = yaw_from_quaternion(self.accepted_target.pose.orientation)
-            yaw_error = wrap_angle(yaw - yaw_from_quaternion(pose.orientation))
-            command.angular.z = clamp(self.args.yaw_kp * yaw_error,
-                                     -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
-        return command, distance
+        with self._state_lock:
+            if (self.odom is None or self.accepted_target is None or
+                    not self.pose_is_finite(self.odom.pose.pose) or
+                    not self.pose_is_finite(self.accepted_target.pose)):
+                return Twist(), None
+            pose = self.odom.pose.pose
+            accepted_target = self.accepted_target
+            target = accepted_target.pose.position
+            error = np.asarray((target.x - pose.position.x,
+                                target.y - pose.position.y,
+                                target.z - pose.position.z), dtype=np.float64)
+            distance = float(np.linalg.norm(error))
+            velocity = np.zeros(3, dtype=np.float64)
+            if distance > abs(self.args.inspection_position_deadband):
+                velocity = self.args.inspection_position_kp * error
+                velocity = np.asarray(limit_xyz(
+                    velocity[0], velocity[1], velocity[2],
+                    abs(self.args.max_total_speed)))
+            command = Twist()
+            command.linear.x, command.linear.y = self.output_xy(
+                velocity[0], velocity[1], pose)
+            command.linear.z = velocity[2]
+            if not self.args.no_yaw_control:
+                yaw = yaw_from_quaternion(accepted_target.pose.orientation)
+                yaw_error = wrap_angle(yaw - yaw_from_quaternion(pose.orientation))
+                command.angular.z = clamp(
+                    self.args.yaw_kp * yaw_error,
+                    -abs(self.args.max_yaw_rate), abs(self.args.max_yaw_rate))
+            command_values = np.asarray((
+                command.linear.x, command.linear.y, command.linear.z,
+                command.angular.z), dtype=np.float64)
+            if not np.all(np.isfinite(command_values)):
+                rospy.logerr_throttle(
+                    1.0, "Non-finite inspection command rejected; holding")
+                return Twist(), None
+            return command, distance
 
     def run(self):
         self.dashboard.event("Starting; waiting for odometry and tower surface inputs")

@@ -28,6 +28,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-topic", default="/wtb/cloud_without_tower")
     parser.add_argument("--odom-topic", default="/wtb/odom")
+    parser.add_argument("--odom-timeout", type=float, default=1.0,
+                        help="Maximum odometry callback age accepted for post-detection climb.")
     parser.add_argument("--stop-topic", default="/wtb/climb/stop")
     parser.add_argument("--status-topic", default="/wtb/climb_stop/status")
     parser.add_argument("--markers-topic", default="/wtb/climb_stop/markers")
@@ -37,6 +39,8 @@ def parse_args():
     parser.add_argument("--min-cluster-points", type=int, default=12)
     parser.add_argument("--max-clusters", type=int, default=10)
     parser.add_argument("--min-blade-length", type=float, default=3.0)
+    parser.add_argument("--auto-blade-length", action="store_true", default=True,
+                        help="Estimate min blade length from visible point cloud extent.")
     parser.add_argument("--min-blade-elongation", type=float, default=1.35)
     parser.add_argument("--blade-angle-tolerance-deg", type=float, default=35.0)
     parser.add_argument("--confirm-frames", type=int, default=2,
@@ -64,6 +68,9 @@ class ClusterStopClimb:
             raise RuntimeError("scipy is required for point-cloud clustering")
         self.args = args
         self.odom = None
+        self.odom_time = rospy.Time(0)
+        self.odom_frame = ""
+        self.last_cloud_frame = ""
         self.confirmed_frames = 0
         self.missed_frames = 0
         self.triggered = False
@@ -84,11 +91,33 @@ class ClusterStopClimb:
 
     def odom_cb(self, msg):
         p = msg.pose.pose.position
-        self.odom = np.array((p.x, p.y, p.z), dtype=np.float64)
+        candidate = np.array((p.x, p.y, p.z), dtype=np.float64)
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        if not frame or not np.all(np.isfinite(candidate)):
+            rospy.logerr_throttle(
+                1.0, "Ignoring invalid climb-stop odometry: frame=%s",
+                frame or "<empty>")
+            return
+        if self.last_cloud_frame and frame != self.last_cloud_frame:
+            rospy.logerr_throttle(
+                1.0, "Ignoring climb-stop odometry frame=%s; cloud frame=%s",
+                frame, self.last_cloud_frame)
+            return
+        self.odom = candidate
+        self.odom_time = rospy.Time.now()
+        self.odom_frame = frame
         if (self.pending_stop and self.post_climb_start_z is not None and
                 self.odom[2] - self.post_climb_start_z >=
                 max(0.0, self.args.post_detection_climb_distance)):
             self.trigger_stop()
+
+    def odom_is_fresh(self, now, frame=None):
+        if self.odom is None or not self.odom_frame:
+            return False
+        age = (now - self.odom_time).to_sec()
+        if age < 0.0 or age > max(0.01, self.args.odom_timeout):
+            return False
+        return not frame or self.odom_frame == frame
 
     def post_climb_progress(self):
         if self.odom is None or self.post_climb_start_z is None:
@@ -112,9 +141,11 @@ class ClusterStopClimb:
 
     def start_post_detection_climb(self):
         distance = max(0.0, self.args.post_detection_climb_distance)
-        if distance <= 0.0 or self.odom is None:
-            if self.odom is None and distance > 0.0:
-                rospy.logwarn("No odometry at detection confirmation; stopping immediately")
+        odom_ready = self.odom_is_fresh(rospy.Time.now(), self.last_cloud_frame)
+        if distance <= 0.0 or not odom_ready:
+            if not odom_ready and distance > 0.0:
+                rospy.logwarn(
+                    "No fresh same-frame odometry at detection; stopping immediately")
             self.trigger_stop()
             return
         self.pending_stop = True
@@ -164,13 +195,21 @@ class ClusterStopClimb:
         if len(groups) < 4:
             return None
         features = [self.shape(group) for group in groups]
+        # 自适应叶片长度：从可见聚类尺度估计，避免固定3m对小/大型风机失效。
+        min_blade_len = self.args.min_blade_length
+        if self.args.auto_blade_length:
+            blade_candidates = [features[i][2] for i in range(len(features))
+                              if features[i][1] >= self.args.min_blade_elongation]
+            if blade_candidates:
+                estimated = float(np.median(blade_candidates)) * 0.35
+                min_blade_len = min(min_blade_len, max(0.8, estimated))
         for hub_index, (hub, hub_elongation, hub_size) in enumerate(features):
             remaining = [index for index in range(len(groups)) if index != hub_index]
             for blade_indices in itertools.combinations(remaining, 3):
                 blades = [features[index] for index in blade_indices]
                 directions = [center - hub for center, _, _ in blades]
                 lengths = [float(np.linalg.norm(direction)) for direction in directions]
-                if min(lengths) < self.args.min_blade_length:
+                if min(lengths) < min_blade_len:
                     continue
                 if any(elongation < self.args.min_blade_elongation
                        for _, elongation, _ in blades):
@@ -246,10 +285,21 @@ class ClusterStopClimb:
         self.marker_pub.publish(markers)
 
     def cloud_cb(self, msg):
+        cloud_frame = str(msg.header.frame_id or "").lstrip("/")
+        if not cloud_frame:
+            rospy.logerr_throttle(1.0, "Ignoring climb-stop cloud with empty frame")
+            return
+        msg.header.frame_id = cloud_frame
+        self.last_cloud_frame = cloud_frame
         if self.triggered:
             self.stop_pub.publish(Bool(data=True))
             return
         if self.pending_stop:
+            if not self.odom_is_fresh(rospy.Time.now(), cloud_frame):
+                rospy.logerr_throttle(
+                    1.0, "Post-detection odometry stale/frame-mismatched; stopping safely")
+                self.trigger_stop()
+                return
             self.stop_pub.publish(Bool(data=False))
             self.publish_markers(self.last_groups, self.last_match,
                                  self.last_header or msg.header)

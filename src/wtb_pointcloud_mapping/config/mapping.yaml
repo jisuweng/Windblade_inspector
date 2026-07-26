@@ -33,6 +33,12 @@ global_cloud:
   voxel_leaf_size: 0.10
   publish_rate: 2.0
   max_points: 3000000
+  # Local sliding map centered on the UAV.  This prevents early ground/base
+  # returns from remaining in RViz after the aircraft has climbed to the rotor.
+  # Set a value to 0 to disable clipping on that axis.
+  window_radius_xy: 35.0
+  window_below: 18.0
+  window_above: 35.0
 
 occupancy_grid:
   # Occupancy is updated only from automatic_tower_profile_filter output.
@@ -48,6 +54,11 @@ occupancy_grid:
   free_threshold: -1.0
   max_ray_length: 80.0
   publish_rate: 2.0
+  # Erases old log-odds voxels outside the same local window; this is real
+  # storage reclamation, not merely an RViz publication filter.
+  window_radius_xy: 35.0
+  window_below: 18.0
+  window_above: 35.0
 
 path:
   enable: true

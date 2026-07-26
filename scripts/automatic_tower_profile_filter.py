@@ -16,6 +16,7 @@ radius.
 
 import argparse
 import math
+import secrets
 import threading
 
 import numpy as np
@@ -24,7 +25,7 @@ from geometry_msgs.msg import Point, PointStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2
 import sensor_msgs.point_cloud2 as pc2
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Header, String
 from visualization_msgs.msg import Marker, MarkerArray
 
 
@@ -41,6 +42,16 @@ def build_parser():
                         help=("PointStamped for tower-following controllers: point.x/y are "
                               "tower centre in the header frame; point.z is the fitted "
                               "tower radius at the current UAV height."))
+    parser.add_argument(
+        "--axis-reference-topic", default="/wtb/tower_profile/axis_reference",
+        help=("PointStamped on the tower axis at the highest confirmed tower bin; "
+              "used as the paper rest-angle zero-direction reference."))
+    parser.add_argument(
+        "--axis-reference-identity-topic",
+        default="/wtb/tower_profile/axis_reference_identity",
+        help=("Latched top-level Header carrying the tower-model generation and the "
+              "exact stamp/frame of the current axis reference. A zero Header "
+              "explicitly invalidates the reference."))
     parser.add_argument("--publish-rate", type=float, default=0.0,
                         help="Maximum cloud processing rate; <=0 processes every input cloud.")
 
@@ -108,12 +119,6 @@ def build_parser():
     parser.add_argument("--occlusion-consecutive-frames", type=int, default=5)
     parser.add_argument("--occlusion-guidance-lookahead", type=float, default=4.0,
                         help="How far above UAV to extend the frozen tower model.")
-
-    # TODO(next inspection stage): add a stop/switch input here, for example
-    # /wtb/tower_profile/stop_guidance (std_msgs/Bool).  Do NOT terminate this
-    # node when it arrives.  Instead, stop extending the frozen tower model and
-    # switch the inspection flow to hub/blade processing.  The decision source
-    # belongs to the later hub/blade or mission module, not this tower fitter.
 
     parser.add_argument("--confirmed-inner-margin", type=float, default=0.30)
     parser.add_argument("--confirmed-outer-margin", type=float, default=0.25)
@@ -256,9 +261,6 @@ class TowerProfileModel:
         for bin_index in range(highest + 1, target_bin + 1):
             radius = self.radii[highest] + slope * (bin_index - highest) * self.bin_size
             self.guidance_radii[bin_index] = max(args.radius_min, float(radius))
-
-    def clear_guidance(self):
-        self.guidance_radii.clear()
 
     def overlapping_radius_rmse(self, other):
         common = sorted(set(self.radii).intersection(other.radii))
@@ -523,6 +525,8 @@ class AutomaticTowerProfileFilter:
         self.rng = np.random.default_rng(17)
         self.estimator = TowerProfileEstimator(args, self.rng)
         self.latest_odom = None
+        self.odom_frame = ""
+        self.model_frame = ""
         self.initial_odom_z = None
         self.bootstrap_points = np.empty((0, 3), dtype=np.float64)
         self.bootstrap_frames = 0
@@ -534,6 +538,10 @@ class AutomaticTowerProfileFilter:
         self.last_stamp = rospy.Time(0)
         self.state = "WAITING_ODOM"
         self.tower_frozen = False
+        # Business generation for the learned tower model. This is carried in a
+        # top-level Header because rospy overwrites seq on nested message headers.
+        # A randomized nonzero start also distinguishes publisher restarts.
+        self.axis_reference_generation = secrets.randbelow(2 ** 32 - 1) + 1
         self.occlusion_frames = 0
         self.occlusion_outer_points = 0
         self.occlusion_shell_points = 0
@@ -550,9 +558,14 @@ class AutomaticTowerProfileFilter:
         self.status_pub = rospy.Publisher(args.status_topic, String, queue_size=1, latch=True)
         self.ready_pub = rospy.Publisher(args.ready_topic, Bool, queue_size=1, latch=True)
         self.reference_pub = rospy.Publisher(args.reference_topic, PointStamped, queue_size=1)
+        self.axis_reference_pub = rospy.Publisher(
+            args.axis_reference_topic, PointStamped, queue_size=1, latch=True)
+        self.axis_reference_identity_pub = rospy.Publisher(
+            args.axis_reference_identity_topic, Header, queue_size=1, latch=True)
         self.odom_sub = rospy.Subscriber(args.odom_topic, Odometry, self.odom_cb, queue_size=5)
         self.cloud_sub = rospy.Subscriber(args.input_topic, PointCloud2, self.cloud_cb, queue_size=1)
 
+        self._publish_axis_reference_invalid()
         self.publish_status("waiting for odometry")
         rospy.loginfo("Automatic tower profile filter input: %s", args.input_topic)
         rospy.loginfo("Tower-free cloud output: %s", args.output_topic)
@@ -561,10 +574,23 @@ class AutomaticTowerProfileFilter:
                       else "SHELL_ONLY (preserve overlapping blade interior)")
 
     def odom_cb(self, msg):
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        odom = np.asarray((msg.pose.pose.position.x,
+                           msg.pose.pose.position.y,
+                           msg.pose.pose.position.z), dtype=np.float64)
+        if not frame or not np.all(np.isfinite(odom)):
+            rospy.logerr_throttle(
+                1.0, "Ignoring invalid tower-profile odometry: frame=%s",
+                frame or "<empty>")
+            return
         with self.lock:
-            self.latest_odom = np.asarray((msg.pose.pose.position.x,
-                                           msg.pose.pose.position.y,
-                                           msg.pose.pose.position.z), dtype=np.float64)
+            if self.model_frame and frame != self.model_frame:
+                rospy.logerr_throttle(
+                    1.0, "Tower-profile frame mismatch: model=%s odom=%s",
+                    self.model_frame, frame)
+                return
+            self.latest_odom = odom
+            self.odom_frame = frame
             if self.initial_odom_z is None:
                 self.initial_odom_z = float(self.latest_odom[2])
                 self.state = "COLLECTING_BOOTSTRAP"
@@ -572,7 +598,9 @@ class AutomaticTowerProfileFilter:
             # tower model exists, keep its current-height reference alive at
             # the odometry rate, including after the model is frozen.
             stamp = msg.header.stamp if not msg.header.stamp.is_zero() else rospy.Time.now()
-            self.publish_reference(stamp, msg.header.frame_id or "map", self.latest_odom)
+            publish_frame = self.model_frame or self.odom_frame
+            self.publish_reference(stamp, publish_frame, self.latest_odom)
+            self.publish_axis_reference(stamp, publish_frame)
 
     def publish_status(self, detail):
         model_text = ""
@@ -603,13 +631,34 @@ class AutomaticTowerProfileFilter:
             return True
         return False
 
+    def _next_axis_reference_generation(self):
+        self.axis_reference_generation = (
+            int(self.axis_reference_generation) + 1) % (2 ** 32)
+        if self.axis_reference_generation == 0:
+            self.axis_reference_generation = 1
+
+    def _publish_axis_reference_invalid(self, stamp=None):
+        """Clear latched validity before or while no tower model is available."""
+        self.axis_reference_identity_pub.publish(Header())
+        invalid = PointStamped()
+        invalid.header.stamp = stamp if stamp is not None else rospy.Time.now()
+        invalid.point.x = invalid.point.y = invalid.point.z = float("nan")
+        self.axis_reference_pub.publish(invalid)
+
     def reset(self):
+        self._next_axis_reference_generation()
+        self.latest_odom = None
+        self.odom_frame = ""
+        self.model_frame = ""
+        self.initial_odom_z = None
         self.bootstrap_points = np.empty((0, 3), dtype=np.float64)
         self.bootstrap_frames = 0
         self.model = None
         self.candidate_model = None
         self.stable_count = 0
         self.last_fit_time = rospy.Time(0)
+        self.last_publish_time = rospy.Time(0)
+        self.last_stamp = rospy.Time(0)
         self.tower_frozen = False
         self.occlusion_frames = 0
         self.occlusion_outer_points = 0
@@ -618,7 +667,9 @@ class AutomaticTowerProfileFilter:
         self.occlusion_missing_bins = 0
         self.occlusion_jump_bins = 0
         self.occlusion_signals = 0
-        self.state = "COLLECTING_BOOTSTRAP" if self.initial_odom_z is not None else "WAITING_ODOM"
+        self.state = "WAITING_ODOM"
+        self.ready_pub.publish(Bool(data=False))
+        self._publish_axis_reference_invalid()
 
     def accumulate_bootstrap(self, xyz, odom):
         relative_z = xyz[:, 2] - self.initial_odom_z
@@ -807,6 +858,42 @@ class AutomaticTowerProfileFilter:
         reference.point.z = float(radius)
         self.reference_pub.publish(reference)
 
+    def tower_axis_reference_point(self):
+        """Return a supported point near the physical top of the learned tower.
+
+        Guidance bins are extrapolated and therefore deliberately excluded.  The
+        centre of the highest confirmed bin is stable across turbine scales and
+        gives the rotor stage a real tower direction without a fixed-height prior.
+        """
+        if self.model is None or not self.model.confirmed:
+            return None
+        top_bin = max(self.model.confirmed)
+        top_z = self.model.origin_z + (float(top_bin) + 0.5) * self.model.bin_size
+        return np.asarray((self.model.center_xy[0], self.model.center_xy[1], top_z),
+                          dtype=np.float64)
+
+    def publish_axis_reference(self, stamp, frame_id):
+        point = self.tower_axis_reference_point()
+        frame = str(frame_id or "").lstrip("/")
+        if point is None or not frame or not np.all(np.isfinite(point)):
+            return
+        reference = PointStamped()
+        reference.header.stamp = stamp
+        reference.header.frame_id = frame
+        reference.point.x = float(point[0])
+        reference.point.y = float(point[1])
+        reference.point.z = float(point[2])
+
+        identity = Header()
+        identity.seq = int(self.axis_reference_generation)
+        identity.stamp = stamp
+        identity.frame_id = frame
+
+        # Publish the payload first. The identity is the commit record: a
+        # consumer may use the point only after both stamp and frame match.
+        self.axis_reference_pub.publish(reference)
+        self.axis_reference_identity_pub.publish(identity)
+
     @staticmethod
     def cloud_like(msg, points):
         return pc2.create_cloud(msg.header, msg.fields, points)
@@ -893,9 +980,28 @@ class AutomaticTowerProfileFilter:
 
     def cloud_cb(self, msg):
         stamp = msg.header.stamp if not msg.header.stamp.is_zero() else rospy.Time.now()
+        frame = str(msg.header.frame_id or "").lstrip("/")
         with self.lock:
+            if not frame:
+                rospy.logerr_throttle(1.0, "Ignoring tower cloud with empty frame")
+                return
+            # should_process负责检测时间倒退并完整reset；必须先于model-frame
+            # 校验，否则仿真重置同时换frame时会被旧模型永久拒绝。
             if not self.should_process(stamp):
                 return
+            if not self.odom_frame or frame != self.odom_frame:
+                rospy.logerr_throttle(
+                    1.0, "Tower cloud/odometry frame mismatch: cloud=%s odom=%s",
+                    frame, self.odom_frame or "<empty>")
+                return
+            if self.model_frame and frame != self.model_frame:
+                rospy.logerr_throttle(
+                    1.0, "Tower cloud/model frame mismatch: cloud=%s model=%s",
+                    frame, self.model_frame)
+                return
+            if not self.model_frame:
+                self.model_frame = frame
+            msg.header.frame_id = frame
             if self.latest_odom is None or self.initial_odom_z is None:
                 self.publish_status("waiting for odometry")
                 return
@@ -950,8 +1056,9 @@ class AutomaticTowerProfileFilter:
             self.output_pub.publish(self.cloud_like(msg, kept))
             if self.removed_pub is not None:
                 self.removed_pub.publish(self.cloud_like(msg, removed))
-            self.publish_reference(stamp, msg.header.frame_id or "map", odom)
-            self.publish_markers(stamp, msg.header.frame_id or "map")
+            self.publish_reference(stamp, self.model_frame, odom)
+            self.publish_axis_reference(stamp, self.model_frame)
+            self.publish_markers(stamp, self.model_frame)
             self.publish_status("total=%d, kept=%d, removed=%d, bootstrap_frames=%d, stable=%d, "
                                 "frozen=%s, frames=%d, gaps=%d, jumps=%d, outer=%d, shell=%d, "
                                 "signals=%d, guide_bins=%d" %

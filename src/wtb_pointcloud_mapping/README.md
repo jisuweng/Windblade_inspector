@@ -185,11 +185,22 @@ global_cloud/voxel_leaf_size
 global_cloud/max_points
 occupancy_grid/resolution
 occupancy_grid/max_ray_length
+occupancy_grid/window_radius_xy
+occupancy_grid/window_below
+occupancy_grid/window_above
+global_cloud/window_radius_xy
+global_cloud/window_below
+global_cloud/window_above
 path/topic
 path/min_distance
 path/max_points
 debug/publish_free_cloud
 ```
+
+`window_radius_xy`, `window_below`, and `window_above` form a sensor-centered
+sliding window (metres). A value of `0` leaves that direction unbounded. The
+occupancy-grid window removes old log-odds voxels from storage, while the
+global-cloud window prevents historical raw returns from staying in RViz.
 
 `extrinsic/lidar_to_body_xyz` and `extrinsic/lidar_to_body_rpy` define `T_body_lidar`, so they transform a point from LiDAR coordinates into body coordinates. RPY is in radians and uses yaw-pitch-roll composition:
 

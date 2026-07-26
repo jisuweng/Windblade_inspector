@@ -60,6 +60,12 @@ MappingConfig loadMappingConfig(ros::NodeHandle& nh, ros::NodeHandle& private_nh
   readParam(nh, private_nh, "global_cloud/publish_rate",
             config.global_cloud.publish_rate);
   readParam(nh, private_nh, "global_cloud/max_points", config.global_cloud.max_points);
+  readParam(nh, private_nh, "global_cloud/window_radius_xy",
+            config.global_cloud.window_radius_xy);
+  readParam(nh, private_nh, "global_cloud/window_below",
+            config.global_cloud.window_below);
+  readParam(nh, private_nh, "global_cloud/window_above",
+            config.global_cloud.window_above);
 
   readParam(nh, private_nh, "occupancy_grid/enable", config.occupancy_grid.enable);
   readParam(nh, private_nh, "occupancy_grid/filtered_cloud_topic",
@@ -81,6 +87,12 @@ MappingConfig loadMappingConfig(ros::NodeHandle& nh, ros::NodeHandle& private_nh
             config.occupancy_grid.max_ray_length);
   readParam(nh, private_nh, "occupancy_grid/publish_rate",
             config.occupancy_grid.publish_rate);
+  readParam(nh, private_nh, "occupancy_grid/window_radius_xy",
+            config.occupancy_grid.window_radius_xy);
+  readParam(nh, private_nh, "occupancy_grid/window_below",
+            config.occupancy_grid.window_below);
+  readParam(nh, private_nh, "occupancy_grid/window_above",
+            config.occupancy_grid.window_above);
 
   readParam(nh, private_nh, "path/enable", config.path.enable);
   readParam(nh, private_nh, "path/topic", config.path.topic);

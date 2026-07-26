@@ -31,11 +31,17 @@ void MappingPipeline::configure(const MappingConfig& config)
   global_enable_ = config.global_cloud.enable;
   stitcher_.setGlobalCloudParams(global_enable_,
                                  config.global_cloud.voxel_leaf_size,
-                                 static_cast<std::size_t>(std::max(0, config.global_cloud.max_points)));
+                                 static_cast<std::size_t>(std::max(0, config.global_cloud.max_points)),
+                                 config.global_cloud.window_radius_xy,
+                                 config.global_cloud.window_below,
+                                 config.global_cloud.window_above);
   global_publish_period_ = periodFromRate(config.global_cloud.publish_rate);
 
   occupancy_enable_ = config.occupancy_grid.enable;
   occupancy_max_ray_length_ = config.occupancy_grid.max_ray_length;
+  occupancy_window_radius_xy_ = std::max(0.0, config.occupancy_grid.window_radius_xy);
+  occupancy_window_below_ = std::max(0.0, config.occupancy_grid.window_below);
+  occupancy_window_above_ = std::max(0.0, config.occupancy_grid.window_above);
   occupancy_grid_.setResolution(config.occupancy_grid.resolution);
   occupancy_grid_.setLogOddsParams(config.occupancy_grid.log_odds_hit,
                                    config.occupancy_grid.log_odds_miss,
@@ -61,7 +67,7 @@ MappingUpdate MappingPipeline::process(
 
   if (global_enable_)
   {
-    stitcher_.addToGlobalCloud(update.current_cloud_world);
+    stitcher_.addToGlobalCloud(update.current_cloud_world, T_map_lidar.translation());
     if (shouldPublish(now, last_global_publish_time_, global_publish_period_))
     {
       update.global_cloud = stitcher_.getGlobalCloud();
@@ -89,6 +95,10 @@ MappingUpdate MappingPipeline::processFilteredOccupancy(
   }
 
   occupancy_grid_.updatePointCloud(sensor_origin_world, cloud_world, occupancy_max_ray_length_);
+  occupancy_grid_.pruneOutsideWindow(sensor_origin_world,
+                                     occupancy_window_radius_xy_,
+                                     occupancy_window_below_,
+                                     occupancy_window_above_);
   if (shouldPublish(now, last_occupied_publish_time_, occupancy_publish_period_))
   {
     update.occupied_cloud = occupancy_grid_.getOccupiedCloud();

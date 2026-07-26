@@ -166,6 +166,47 @@ void OccupancyGrid3D::updatePointCloud(
   }
 }
 
+std::size_t OccupancyGrid3D::pruneOutsideWindow(const Eigen::Vector3d& center,
+                                                double radius_xy,
+                                                double below,
+                                                double above)
+{
+  if (!isFiniteVector(center))
+  {
+    return 0;
+  }
+  radius_xy = std::max(0.0, radius_xy);
+  below = std::max(0.0, below);
+  above = std::max(0.0, above);
+  if (radius_xy <= 0.0 && below <= 0.0 && above <= 0.0)
+  {
+    return 0;
+  }
+
+  const double radius_squared = radius_xy * radius_xy;
+  std::size_t removed = 0;
+  for (auto it = voxels_.begin(); it != voxels_.end();)
+  {
+    const Eigen::Vector3d point = keyToCenter(it->first);
+    const double dx = point.x() - center.x();
+    const double dy = point.y() - center.y();
+    const bool outside_xy = radius_xy > 0.0 &&
+        dx * dx + dy * dy > radius_squared;
+    const bool below_window = below > 0.0 && point.z() < center.z() - below;
+    const bool above_window = above > 0.0 && point.z() > center.z() + above;
+    if (outside_xy || below_window || above_window)
+    {
+      it = voxels_.erase(it);
+      ++removed;
+    }
+    else
+    {
+      ++it;
+    }
+  }
+  return removed;
+}
+
 std::vector<Eigen::Vector3d> OccupancyGrid3D::getOccupiedCenters() const
 {
   std::vector<Eigen::Vector3d> centers;

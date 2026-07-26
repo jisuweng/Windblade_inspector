@@ -14,6 +14,9 @@ PointCloudStitcher::PointCloudStitcher()
   : global_enable_(true),
     voxel_leaf_size_(0.10),
     max_points_(3000000),
+    window_radius_xy_(0.0),
+    window_below_(0.0),
+    window_above_(0.0),
     frames_since_downsample_(0),
     global_cloud_(new pcl::PointCloud<pcl::PointXYZI>)
 {
@@ -23,11 +26,17 @@ PointCloudStitcher::PointCloudStitcher()
 
 void PointCloudStitcher::setGlobalCloudParams(bool enable,
                                               double voxel_leaf_size,
-                                              std::size_t max_points)
+                                              std::size_t max_points,
+                                              double window_radius_xy,
+                                              double window_below,
+                                              double window_above)
 {
   global_enable_ = enable;
   voxel_leaf_size_ = std::max(0.0, voxel_leaf_size);
   max_points_ = max_points;
+  window_radius_xy_ = std::max(0.0, window_radius_xy);
+  window_below_ = std::max(0.0, window_below);
+  window_above_ = std::max(0.0, window_above);
 }
 
 pcl::PointCloud<pcl::PointXYZI>::Ptr PointCloudStitcher::transformToWorld(
@@ -77,7 +86,8 @@ pcl::PointCloud<pcl::PointXYZI>::Ptr PointCloudStitcher::transformToWorld(
 }
 
 void PointCloudStitcher::addToGlobalCloud(
-    const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world)
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_world,
+    const Eigen::Vector3d& sensor_origin_world)
 {
   if (!global_enable_ || !cloud_world || cloud_world->empty())
   {
@@ -85,6 +95,7 @@ void PointCloudStitcher::addToGlobalCloud(
   }
 
   *global_cloud_ += *cloud_world;
+  pruneGlobalCloud(sensor_origin_world);
   global_cloud_->height = 1;
   global_cloud_->width = static_cast<std::uint32_t>(global_cloud_->points.size());
   global_cloud_->is_dense = false;
@@ -104,6 +115,40 @@ void PointCloudStitcher::addToGlobalCloud(
                       "increase voxel_leaf_size or max_points.",
                       global_cloud_->points.size());
   }
+}
+
+void PointCloudStitcher::pruneGlobalCloud(const Eigen::Vector3d& sensor_origin_world)
+{
+  if (!global_cloud_ || global_cloud_->empty() ||
+      !std::isfinite(sensor_origin_world.x()) ||
+      !std::isfinite(sensor_origin_world.y()) ||
+      !std::isfinite(sensor_origin_world.z()) ||
+      (window_radius_xy_ <= 0.0 && window_below_ <= 0.0 && window_above_ <= 0.0))
+  {
+    return;
+  }
+
+  const double radius_squared = window_radius_xy_ * window_radius_xy_;
+  pcl::PointCloud<pcl::PointXYZI>::Ptr kept(new pcl::PointCloud<pcl::PointXYZI>);
+  kept->points.reserve(global_cloud_->points.size());
+  for (const auto& point : global_cloud_->points)
+  {
+    const double dx = static_cast<double>(point.x) - sensor_origin_world.x();
+    const double dy = static_cast<double>(point.y) - sensor_origin_world.y();
+    const double dz = static_cast<double>(point.z) - sensor_origin_world.z();
+    const bool outside_xy = window_radius_xy_ > 0.0 &&
+        dx * dx + dy * dy > radius_squared;
+    const bool below_window = window_below_ > 0.0 && dz < -window_below_;
+    const bool above_window = window_above_ > 0.0 && dz > window_above_;
+    if (!outside_xy && !below_window && !above_window)
+    {
+      kept->points.push_back(point);
+    }
+  }
+  kept->height = 1;
+  kept->width = static_cast<std::uint32_t>(kept->points.size());
+  kept->is_dense = false;
+  global_cloud_ = kept;
 }
 
 pcl::PointCloud<pcl::PointXYZI>::Ptr PointCloudStitcher::getGlobalCloud() const

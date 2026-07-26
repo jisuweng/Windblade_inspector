@@ -97,8 +97,8 @@ Visualization Manager:
     - Alpha: 0.6499999761581421
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 87.0482177734375
-        Min Value: 77.36125183105469
+        Max Value: 5.917367935180664
+        Min Value: -0.16529688239097595
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -380,9 +380,7 @@ Visualization Manager:
       Marker Topic: /wtb/tower_profile/markers
       Name: Automatic Tower Profile
       Namespaces:
-        tower_profile_axis: true
-        tower_profile_occlusion_guidance: true
-        tower_profile_rings: true
+        {}
       Queue Size: 100
       Value: true
     - Class: rviz/MarkerArray
@@ -390,7 +388,7 @@ Visualization Manager:
       Marker Topic: /wtb/climb_stop/markers
       Name: Cluster Climb Stop Geometry
       Namespaces:
-        cluster_climb_stop: true
+        {}
       Queue Size: 100
       Value: true
     - Alpha: 1
@@ -503,7 +501,7 @@ Visualization Manager:
           Marker Topic: /blade_detection_markers
           Name: Blade Detection Geometry
           Namespaces:
-            blade_front_detector: true
+            {}
           Queue Size: 100
           Value: true
         - Class: rviz/Marker
@@ -511,7 +509,7 @@ Visualization Manager:
           Marker Topic: /blade_detection_status
           Name: Blade Detection Status
           Namespaces:
-            blade_front_detector: true
+            {}
           Queue Size: 10
           Value: true
         - Alpha: 1
@@ -519,10 +517,10 @@ Visualization Manager:
           Color: 255; 210; 0
           Enabled: true
           History Length: 1
-          Name: Initial Hub
+          Name: Rotor Plane Reference
           Queue Size: 10
           Radius: 0.5
-          Topic: /initial_hub
+          Topic: /rotor_plane_point
           Unreliable: false
           Value: true
         - Class: rviz/MarkerArray
@@ -530,7 +528,7 @@ Visualization Manager:
           Marker Topic: /fermat_hub_visualization
           Name: Fermat Hub Optimization
           Namespaces:
-            fermat_hub_opt: true
+            {}
           Queue Size: 100
           Value: true
         - Alpha: 1
@@ -549,7 +547,7 @@ Visualization Manager:
           Marker Topic: /blade_rest_angle_markers
           Name: Blade Rest Angles
           Namespaces:
-            blade_rest_angle: true
+            {}
           Queue Size: 100
           Value: true
         - Alpha: 1
@@ -598,7 +596,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz/Orbit
-      Distance: 21.68320083618164
+      Distance: 166.29200744628906
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -606,17 +604,17 @@ Visualization Manager:
         Value: false
       Field of View: 0.7853981852531433
       Focal Point:
-        X: -1.5204646587371826
-        Y: 1.575897216796875
-        Z: 80.91606140136719
+        X: -35.509674072265625
+        Y: -13.377340316772461
+        Z: 47.047698974609375
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: -0.049797508865594864
+      Pitch: 0.18020248413085938
       Target Frame: <Fixed Frame>
-      Yaw: 4.839163303375244
+      Yaw: 5.269172668457031
     Saved: ~
 Window Geometry:
   Displays:
