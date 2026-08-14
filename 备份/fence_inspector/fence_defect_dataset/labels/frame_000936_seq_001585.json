@@ -1,0 +1,82 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          280.38961038961037,
+          151.6883116883117
+        ],
+        [
+          373.89610389610385,
+          265.974025974026
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          440.1298701298701,
+          256.8831168831169
+        ],
+        [
+          639.0,
+          476.9918043121926
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          201.8181818181818,
+          219.2207792207792
+        ],
+        [
+          264.8051948051948,
+          288.0519480519481
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          153.76623376623377,
+          127.66233766233768
+        ],
+        [
+          210.25974025974025,
+          219.2207792207792
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images/frame_000936_seq_001585.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

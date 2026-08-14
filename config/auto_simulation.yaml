@@ -1,0 +1,120 @@
+schema_version: 1
+experiment_name: stop_angle_batch
+
+angles: [0, 15, 30, 45, 60, 75, 90, 105]
+repeats: 2
+success_mode: stop_and_hold
+takeoff_height_m: 2.0
+post_roll_s: 8.0
+between_runs_s: 8.0
+
+px4_environment:
+  source_root: "~/PX4_Firmware"
+  build_root: "~/PX4_Firmware/build/px4_sitl_default"
+
+timeouts:
+  ros_master_s: 70.0
+  topic_ready_s: 45.0
+  angle_s: 15.0
+  takeoff_s: 50.0
+  stop_s: 145.0
+  full_pipeline_s: 240.0
+  process_stop_s: 12.0
+  bag_stop_s: 35.0
+
+processes:
+  simulation:
+    - roslaunch
+    - px4
+    - wind_farm_realistic_pitched_90.launch
+
+  after_master:
+    - name: multirotor_communication
+      command:
+        - python3
+        - "{workspace}/scripts/仿真环境启动/multirotor_communication.py"
+        - iris
+        - "0"
+    - name: local_pose_truth
+      command:
+        - python3
+        - "{workspace}/scripts/仿真环境启动/get_local_pose.py"
+        - iris
+        - "1"
+    - name: lidar_crop
+      command:
+        - roslaunch
+        - livox_to_pointcloud2
+        - livox_to_pointcloud2.launch
+        - max_range:=30.0
+    - name: pointcloud_mapping
+      command:
+        - roslaunch
+        - wtb_pointcloud_mapping
+        - wtb_inspection.launch
+        - use_rviz:=false
+
+  algorithms:
+    - name: tower_profile_filter
+      command: [python3, "{workspace}/scripts/automatic_tower_profile_filter.py"]
+    - name: front_geometry_stop
+      command: [python3, "{workspace}/scripts/front_geometry_climb_stop.py"]
+    - name: stop_angle_estimator
+      command: [python3, "{workspace}/scripts/停机角估计.py"]
+    - name: tower_climb_controller
+      command: [python3, "{workspace}/scripts/tower_profile_velocity_climb.py"]
+
+readiness_topics:
+  - /wtb/odom
+  - /livox/lidar_filtered
+  - /wtb/current_cloud_world
+
+record_topics:
+  - /clock
+  - /rosout
+  - /tf
+  - /tf_static
+  - /gazebo/model_states
+  - /joint_states
+  - /fans_controller/command
+  - /livox/lidar
+  - /livox/lidar_filtered
+  - /iris_0/mavros/state
+  - /iris_0/mavros/local_position/pose
+  - /iris_0/mavros/vision_odom/odom
+  - /xtdrone/iris_0/auto_takeoff_offboard/status
+  - /wtb/odom
+  - /wtb/current_cloud_world
+  - /wtb/cloud_without_tower
+  - /wtb/removed_tower_cloud
+  - /wtb/occupied_cloud
+  - /wtb/map_debug_info
+  - /wtb/tower_profile/status
+  - /wtb/tower_profile/ready
+  - /wtb/tower_profile/reference
+  - /wtb/tower_profile/axis_reference
+  - /wtb/tower_profile/axis_reference_identity
+  - /wtb/climb/fsm_state
+  - /wtb/climb/stop
+  - /xtdrone/iris_0/cmd_vel_enu
+  - /wtb/front_geometry_stop
+  - /wtb/front_geometry_stop/candidate
+  - /wtb/front_geometry_stop/confirmed
+  - /wtb/front_geometry_stop/hub
+  - /wtb/front_geometry_stop/normal
+  - /rotor_normal
+  - /rotor_plane_point
+  - /wtb/blade_inspection/coarse_geometry_ready
+  - /wtb/blade_inspection/target_pose
+  - /wtb/blade_inspection/target_identity
+  - /wtb/blade_inspection/target_ready
+  - /wtb/blade_inspection/target_reached_id
+  - /wtb/blade_inspection/phase
+  - /wtb/blade_inspection/geometry_converged
+  - /wtb/blade_inspection/geometry_converged_identity
+  - /wtb/blade_inspection/alignment_complete
+  - /wtb/blade_inspection/oriented_rotor_normal
+  - /fermat_hub
+  - /hub_center
+  - /blade_direction
+  - /bri_points

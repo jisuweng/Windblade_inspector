@@ -47,7 +47,6 @@ include_directories(
 add_library(wtb_mapping_core
   src/mapping_config.cpp
   src/mapping_pipeline.cpp
-  src/pointcloud_stitcher.cpp
   src/occupancy_grid_3d.cpp
   src/ros_conversions.cpp
 )
@@ -96,6 +95,6 @@ install(DIRECTORY include/${PROJECT_NAME}/
   DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
 )
 
-install(DIRECTORY config launch rviz
+install(DIRECTORY config launch
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

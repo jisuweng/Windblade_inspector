@@ -11,7 +11,6 @@
 
 #include "wtb_pointcloud_mapping/mapping_config.h"
 #include "wtb_pointcloud_mapping/occupancy_grid_3d.h"
-#include "wtb_pointcloud_mapping/pointcloud_stitcher.h"
 
 namespace wtb_pointcloud_mapping
 {
@@ -20,7 +19,6 @@ struct MappingDebugStats
 {
   std::size_t lidar_points = 0;
   std::size_t world_points = 0;
-  std::size_t global_cloud_points = 0;
   std::size_t occupancy_voxels = 0;
   std::size_t occupied_voxels = 0;
 };
@@ -28,11 +26,9 @@ struct MappingDebugStats
 struct MappingUpdate
 {
   pcl::PointCloud<pcl::PointXYZI>::Ptr current_cloud_world;
-  pcl::PointCloud<pcl::PointXYZI>::Ptr global_cloud;
   pcl::PointCloud<pcl::PointXYZI>::Ptr occupied_cloud;
   pcl::PointCloud<pcl::PointXYZI>::Ptr free_cloud;
 
-  bool publish_global_cloud = false;
   bool publish_occupied_cloud = false;
   bool publish_free_cloud = false;
 
@@ -47,8 +43,7 @@ public:
   void configure(const MappingConfig& config);
 
   MappingUpdate process(const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_lidar,
-                        const Eigen::Isometry3d& T_map_lidar,
-                        const ros::Time& now);
+                        const Eigen::Isometry3d& T_map_lidar);
 
   // The supplied cloud is already in the world frame and has had tower points
   // removed.  This is the only entry point allowed to update occupancy.
@@ -62,10 +57,8 @@ private:
                      const ros::Time& last_publish,
                      const ros::Duration& period) const;
 
-  PointCloudStitcher stitcher_;
   OccupancyGrid3D occupancy_grid_;
 
-  bool global_enable_ = true;
   bool occupancy_enable_ = true;
   bool publish_free_cloud_ = false;
   double occupancy_max_ray_length_ = 80.0;
@@ -73,9 +66,7 @@ private:
   double occupancy_window_below_ = 0.0;
   double occupancy_window_above_ = 0.0;
 
-  ros::Duration global_publish_period_;
   ros::Duration occupancy_publish_period_;
-  ros::Time last_global_publish_time_;
   ros::Time last_occupied_publish_time_;
   ros::Time last_free_publish_time_;
 };

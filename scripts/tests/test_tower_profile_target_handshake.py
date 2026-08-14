@@ -17,7 +17,7 @@ from std_msgs.msg import Header
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tower_profile_velocity_climb import TowerProfileVelocityClimb  # noqa: E402
-from blade_inspection_pipeline_not_import import FermatHubOptimizer  # noqa: E402
+from 停机角估计 import FermatHubOptimizer  # noqa: E402
 
 
 class Recorder:

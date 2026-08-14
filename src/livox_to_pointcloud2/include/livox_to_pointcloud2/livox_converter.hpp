@@ -23,10 +23,12 @@ struct FilterConfig
   double horizontal_fov_deg = 80.0;
   double vertical_fov_deg = 80.0;
   double min_range = 0.0;
-  double max_range = std::numeric_limits<double>::infinity();
+  double max_range = 15.0;
   bool use_3d_range = false;
   bool use_vertical_fov = false;
-  double z_min = -std::numeric_limits<double>::infinity();
+  // Remove ground returns more than one metre below the LiDAR/body-aligned
+  // filter frame.  Set a lower value to retain lower points when needed.
+  double z_min = -1.0;
   double z_max = std::numeric_limits<double>::infinity();
   double x_min = -std::numeric_limits<double>::infinity();
   double y_abs = -1.0;

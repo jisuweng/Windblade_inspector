@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import rospy
+import sensor_msgs.point_cloud2 as pc2
 from nav_msgs.msg import Odometry
+from std_msgs.msg import Header
 
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -35,9 +37,9 @@ def make_node():
     node.triggered = False
     node.pending_stop = False
     node.post_climb_start_z = None
-    node.last_groups = None
-    node.last_match = None
+    node.last_rotor = None
     node.last_header = None
+    node.last_status = None
     node.stop_pub = Recorder()
     node.status_pub = Recorder()
     node.marker_pub = Recorder()
@@ -46,6 +48,53 @@ def make_node():
 
 def run():
     rospy.rostime.set_rostime_initialized(True)
+
+    debug = make_node()
+    debug.publish_markers(None, Header(frame_id="map"))
+    if debug.marker_pub.messages:
+        raise RuntimeError("markers were published while DEBUG was disabled")
+    debug.args.debug = True
+    debug.publish_markers(None, Header(frame_id="map"))
+    if len(debug.marker_pub.messages) != 1:
+        raise RuntimeError("DEBUG did not enable marker publication")
+
+    status = make_node()
+    status.publish_status("WAITING_FOR_ROTOR")
+    status.publish_status("WAITING_FOR_ROTOR")
+    if len(status.status_pub.messages) != 1:
+        raise RuntimeError("unchanged detector status was published twice")
+
+    # One miss must break a confirm_frames sequence.  allowed_missed_frames
+    # keeps only the last debug candidate; it must not preserve stop evidence.
+    confirmation = make_node()
+    confirmation.args.voxel_size = 0.0
+    confirmation.args.max_points = 10
+    confirmation.args.min_cluster_points = 1
+    confirmation.args.allowed_missed_frames = 8
+    confirmation.args.confirm_frames = 2
+    confirmation.args.debug = False
+    confirmation.confirmed_frames = 0
+    confirmation.missed_frames = 0
+    confirmation.last_rotor = None
+    confirmation.triggered = False
+    confirmation.pending_stop = False
+    confirmation.started = False
+    confirmation.largest_cluster = lambda points: points
+    candidate = {"hub": np.zeros(3)}
+    fits = [candidate, None, candidate, candidate]
+    confirmation.fit_rotor = lambda _cluster: fits.pop(0)
+    confirmation.start_post_detection_climb = (
+        lambda: setattr(confirmation, "started", True))
+    cloud = pc2.create_cloud_xyz32(Header(frame_id="map"), [(0.0, 0.0, 0.0)])
+    empty_cloud = pc2.create_cloud_xyz32(Header(frame_id="map"), [])
+    confirmation.cloud_cb(cloud)
+    confirmation.cloud_cb(empty_cloud)
+    confirmation.cloud_cb(cloud)
+    if confirmation.started or confirmation.confirmed_frames != 1:
+        raise RuntimeError("a missed cloud did not reset consecutive confirmation")
+    confirmation.cloud_cb(cloud)
+    if not confirmation.started:
+        raise RuntimeError("two consecutive rotor detections were not confirmed")
 
     no_odom = make_node()
     no_odom.start_post_detection_climb()

@@ -96,6 +96,40 @@ TEST(LivoxConverter, RangeAffectsBothCroppedOutputsAndFrameOverrideAffectsBoth)
   EXPECT_FLOAT_EQ(2.0F, result.cropped.points[0].x);
 }
 
+TEST(LivoxConverter, DefaultRangeRejectsPointsFartherThanFifteenMetres)
+{
+  livox_laser_simulation::CustomMsg input;
+  input.header.frame_id = "livox_link";
+  input.points = {pointAtAngles(0.0, 0.0), pointAtAngles(0.0, 0.0)};
+  input.points[0].x = 15.0F;
+  input.points[1].x = 15.01F;
+  input.point_num = input.points.size();
+
+  livox_to_pointcloud2::LivoxConverter converter;
+  const livox_to_pointcloud2::ConversionResult result = converter.convert(input);
+
+  ASSERT_EQ(1U, result.cropped.point_num);
+  EXPECT_FLOAT_EQ(15.0F, result.cropped.points[0].x);
+}
+
+TEST(LivoxConverter, DefaultHeightFilterRejectsGroundPoints)
+{
+  livox_laser_simulation::CustomMsg input;
+  input.header.frame_id = "livox_link";
+  input.points = {pointAtAngles(0.0, 0.0), pointAtAngles(0.0, 0.0)};
+  input.points[0].x = 5.0F;
+  input.points[0].z = -0.99F;
+  input.points[1].x = 5.0F;
+  input.points[1].z = -1.01F;
+  input.point_num = input.points.size();
+
+  livox_to_pointcloud2::LivoxConverter converter;
+  const livox_to_pointcloud2::ConversionResult result = converter.convert(input);
+
+  ASSERT_EQ(1U, result.cropped.point_num);
+  EXPECT_FLOAT_EQ(-0.99F, result.cropped.points[0].z);
+}
+
 TEST(LivoxConverter, CanPublishUncroppedPointCloud2)
 {
   livox_laser_simulation::CustomMsg input;

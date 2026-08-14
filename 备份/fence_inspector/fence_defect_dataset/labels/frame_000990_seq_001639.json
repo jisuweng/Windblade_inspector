@@ -1,0 +1,28 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          265.45454545454544,
+          182.85714285714286
+        ],
+        [
+          362.2077922077922,
+          315.32467532467535
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images/frame_000990_seq_001639.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

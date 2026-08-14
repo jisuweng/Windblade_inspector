@@ -1,0 +1,82 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          338.18181818181813,
+          257.53246753246754
+        ],
+        [
+          269.35064935064935,
+          149.74025974025975
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          375.19480519480516,
+          241.2987012987013
+        ],
+        [
+          560.2597402597403,
+          411.42857142857144
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          253.7662337662338,
+          282.8571428571429
+        ],
+        [
+          192.72727272727275,
+          218.57142857142858
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          198.57142857142858,
+          223.76623376623377
+        ],
+        [
+          159.61038961038963,
+          131.55844155844156
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images/frame_000932_seq_001581.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

@@ -1,0 +1,118 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          403.33333333333337,
+          17.68817204301077
+        ],
+        [
+          613.010752688172,
+          125.21505376344088
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          256.02150537634407,
+          210.16129032258067
+        ],
+        [
+          338.8172043010753,
+          291.8817204301075
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          171.07526881720432,
+          173.06451612903228
+        ],
+        [
+          217.40259740259742,
+          232.2077922077922
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          121.07526881720432,
+          218.22580645161293
+        ],
+        [
+          153.33333333333334,
+          254.24731182795702
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          76.98924731182797,
+          197.25806451612905
+        ],
+        [
+          107.09677419354841,
+          231.66666666666669
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          25.376344086021533,
+          208.01075268817206
+        ],
+        [
+          0.107526881720446,
+          176.29032258064518
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images_50/frame_000862_seq_001511.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

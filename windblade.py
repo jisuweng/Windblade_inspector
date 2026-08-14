@@ -127,7 +127,9 @@ DEFAULT_POSE_TOPIC = "/iris_0/mavros/vision_odom/odom"
 PYTHON_TASK_PREFIX = "python:"
 PYTHON_SELECTOR_TASK_ID = "__python_selector__"
 PYTHON_EXECUTABLE = os.environ.get("WINDBLADE_PYTHON_EXECUTABLE", "python3")
+ONE_BUTTON_TAKEOFF_SCRIPT = "0.一键起飞接管.sh"
 HIDDEN_SHELL_SCRIPTS = {
+    ONE_BUTTON_TAKEOFF_SCRIPT,
     "5.0.takeoff_diagnose.sh",
     "5.1.px4ctrl自动起飞.sh",
     "5.2.飞到指定高度.sh",
@@ -136,12 +138,15 @@ HIDDEN_SHELL_SCRIPTS = {
 
 SCRIPT_DETAILS = (
     (("清理", "cleanup"), ("维护工具", "清理 Gazebo 与 ROS 残留进程", COLORS["danger"])),
+    (("批量自动仿真", "批量仿真", "自动实验"), ("自动实验", "按停机角批量运行、录包并分析结果", COLORS["warning"])),
+    (("录包", "rosbag", "bag"), ("数据采集", "录制前端几何失败分析所需的 ROS 话题", COLORS["warning"])),
     (("点云匹配", "mapping"), ("建图任务", "启动点云匹配与风机建图", COLORS["blue"])),
     (("slam", "fastlio"), ("定位建图", "启动 FAST-LIO 定位与建图", COLORS["blue"])),
     (("真值", "mavros", "ground"), ("位姿链路", "连接 MAVROS 并发布位姿真值", COLORS["accent"])),
     (("仿真", "gazebo", "simulation"), ("仿真环境", "启动风机巡检仿真环境", COLORS["warning"])),
     (("diagnose", "check", "state"), ("飞行诊断", "检查 MAVROS、ARM、OFFBOARD 与 setpoint 状态", COLORS["warning"])),
     (("direct_mavros", "direct mavros"), ("飞行控制", "绕过 XTDrone 直接通过 MAVROS 起飞悬停", COLORS["accent"])),
+    (("一键起飞", "起飞接管", "takeoff_offboard"), ("飞行控制", "自动起飞、达到目标高度后接管至 Offboard", COLORS["accent"])),
     (("指定高度", "飞到", "80m", "向上飞", "上升", "climb", "px4ctrl持续"), ("飞行控制", "输入高度后 px4ctrl 飞到目标高度悬停", COLORS["accent"])),
     (("2m", "悬停", "hover", "quick_takeoff"), ("飞行控制", "快速起飞并在 2m 处悬停", COLORS["accent"])),
     (("keyboard", "起飞", "takeoff"), ("飞行控制", "启动键盘控制与起飞流程", COLORS["accent"])),
@@ -662,7 +667,12 @@ class WindbladeLauncher(tk.Tk):
         content = tk.Frame(self.workspace, bg=COLORS["background"])
         content.pack(fill="both", expand=True, padx=s(28), pady=(s(15), s(14)))
 
-        scripts_panel = tk.Frame(content, bg=COLORS["panel"])
+        self._build_one_button_takeoff_panel(content)
+
+        task_area = tk.Frame(content, bg=COLORS["background"])
+        task_area.pack(fill="both", expand=True)
+
+        scripts_panel = tk.Frame(task_area, bg=COLORS["panel"])
         scripts_panel.pack(side="left", fill="both", expand=True, padx=(0, s(14)))
 
         scripts_header = tk.Frame(scripts_panel, bg=COLORS["panel"], height=s(58))
@@ -715,7 +725,65 @@ class WindbladeLauncher(tk.Tk):
         self.canvas.bind("<Enter>", lambda _e: self._set_scroll_active(True))
         self.canvas.bind("<Leave>", lambda _e: self._set_scroll_active(False))
 
-        self._build_log_panel(content)
+        self._build_log_panel(task_area)
+
+    def _build_one_button_takeoff_panel(self, parent):
+        """Render the primary flight action separately from the generic task cards."""
+        panel = tk.Frame(parent, bg=COLORS["accent_dark"], height=s(108))
+        panel.pack(fill="x", pady=(0, s(14)))
+        panel.pack_propagate(False)
+
+        detail = tk.Frame(panel, bg=COLORS["accent_dark"])
+        detail.pack(side="left", fill="both", expand=True, padx=s(22), pady=s(16))
+        tk.Label(
+            detail,
+            text="PRIMARY FLIGHT ACTION",
+            bg=COLORS["accent_dark"],
+            fg=COLORS["accent"],
+            font=(FONT_MONO, 8, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            detail,
+            text="一键起飞并接管",
+            bg=COLORS["accent_dark"],
+            fg=COLORS["text"],
+            font=(FONT_FAMILY, 17, "bold"),
+        ).pack(anchor="w", pady=(s(2), 0))
+        tk.Label(
+            detail,
+            text="默认起飞至 2 m；高度稳定后自动切入 OFFBOARD 并保持当前位置",
+            bg=COLORS["accent_dark"],
+            fg="#B4E9D9",
+            font=(FONT_FAMILY, 9),
+        ).pack(anchor="w", pady=(s(3), 0))
+
+        self.one_button_takeoff = tk.Button(
+            panel,
+            text="起飞  →  OFFBOARD",
+            command=self.run_one_button_takeoff,
+            bg=COLORS["accent"],
+            fg=COLORS["background"],
+            activebackground="#7AF0C8",
+            activeforeground=COLORS["background"],
+            relief="flat",
+            borderwidth=0,
+            padx=s(23),
+            pady=s(15),
+            cursor="hand2",
+            font=(FONT_FAMILY, 11, "bold"),
+        )
+        self.one_button_takeoff.pack(side="right", padx=s(20), pady=s(22))
+        self.one_button_takeoff.bind(
+            "<Enter>", lambda _event: self.one_button_takeoff.configure(bg="#7AF0C8")
+        )
+        self.one_button_takeoff.bind(
+            "<Leave>", lambda _event: self.one_button_takeoff.configure(bg=COLORS["accent"])
+        )
+
+    def run_one_button_takeoff(self):
+        """Launch the hidden handover command from the dedicated flight-control area."""
+        self.log("已发送一键起飞接管请求：等待通信节点执行起飞与 OFFBOARD 切换", "warning")
+        self.run_script(ONE_BUTTON_TAKEOFF_SCRIPT)
 
     def _build_log_panel(self, parent):
         log_panel = tk.Frame(parent, bg=COLORS["panel"], width=s(372))
@@ -1617,7 +1685,10 @@ class WindbladeLauncher(tk.Tk):
 
         tk.Label(
             shell,
-            text=f"从 scripts 文件夹选择要执行的 Python3 脚本 · 共 {len(self.python_scripts)} 个",
+            text=(
+                f"从 scripts 文件夹选择要执行的 Python3 脚本 · 共 {len(self.python_scripts)} 个"
+                " · 执行后列表会保留，可继续选择"
+            ),
             bg=COLORS["background"],
             fg=COLORS["muted"],
             font=(FONT_FAMILY, 9),
@@ -1663,6 +1734,10 @@ class WindbladeLauncher(tk.Tk):
             relief="flat",
             borderwidth=0,
             highlightthickness=0,
+            # Retain the selected script when the user clicks an action button;
+            # otherwise Tk clears the list selection on focus changes and
+            # disables the run button after the first launch.
+            exportselection=False,
             yscrollcommand=scrollbar.set,
             font=(FONT_MONO, 10),
             height=12,
@@ -1718,8 +1793,10 @@ class WindbladeLauncher(tk.Tk):
             if not script_name:
                 messagebox.showinfo("执行功能", "请先选择一个 Python 脚本。")
                 return
-            popup.destroy()
             self.run_script(f"{PYTHON_TASK_PREFIX}{script_name}")
+            # Keep the selector open so several functions can be launched in
+            # sequence.  It is closed only by the window's × button or "关闭".
+            update_detail(script_name)
 
         def stop_selected_script():
             script_name = selected_script["name"]
@@ -1856,7 +1933,6 @@ class WindbladeLauncher(tk.Tk):
         script_list.bind("<<ListboxSelect>>", on_select)
         script_list.bind("<Double-Button-1>", lambda _event: choose(selected_script["name"]))
         popup.bind("<Return>", lambda _event: choose(selected_script["name"]))
-        popup.bind("<Escape>", lambda _event: popup.destroy())
         search_var.trace_add("write", render_list)
         render_list()
         popup.grab_set()
@@ -2008,9 +2084,12 @@ class WindbladeLauncher(tk.Tk):
         return len(python_task_ids)
 
     def restart_app(self):
-        if not messagebox.askyesno("重启控制台", "将停止当前启动的任务并重新打开控制台，是否继续？"):
+        if not messagebox.askyesno(
+            "重启控制台",
+            "将停止当前启动的任务、关闭 Gazebo 残余进程，并重新打开控制台，是否继续？",
+        ):
             return
-        self._cleanup_processes()
+        self._cleanup_before_app_exit()
         python = sys.executable
         args = [python] + sys.argv
         self.destroy()
@@ -2018,17 +2097,29 @@ class WindbladeLauncher(tk.Tk):
 
     def safe_exit(self):
         active = self._active_processes()
-        prompt = "退出控制台？"
+        prompt = "退出控制台？将默认关闭 Gazebo 残余进程。"
         if active:
-            prompt = f"当前有 {active} 个启动进程，退出将尝试停止这些任务。是否继续？"
+            prompt = (
+                f"当前有 {active} 个启动进程，退出将尝试停止这些任务并关闭 Gazebo 残余进程。"
+                "是否继续？"
+            )
         if not messagebox.askyesno("退出 WINDBLADE", prompt):
             return
-        self._cleanup_processes()
+        self._cleanup_before_app_exit()
         self.destroy()
 
     def destroy(self):
         self._stop_pose_monitor()
         super().destroy()
+
+    def _cleanup_before_app_exit(self):
+        """Run every cleanup required before a console restart or exit."""
+        try:
+            self._cleanup_processes()
+        finally:
+            # Gazebo may outlive its launch script.  Keep this independent from
+            # task-record cleanup so restart and exit always attempt to remove it.
+            self._kill_gazebo_processes()
 
     def _cleanup_processes(self):
         records = list(self.running_processes)
@@ -2065,7 +2156,6 @@ class WindbladeLauncher(tk.Tk):
         if self.active_task_ids:
             self.active_task_ids.clear()
             self._apply_task_states_to_cards()
-        self._kill_gazebo_processes()
 
     def _kill_gazebo_processes(self):
         for process_name in ("gzserver", "gzclient"):

@@ -1,0 +1,427 @@
+controller_list:
+- action_ns: follow_joint_trajectory
+  default: true
+  joints:
+  - fans_joint
+  name: fans_controller
+  type: FollowJointTrajectory
+debug:
+  print_timing: true
+  publish_free_cloud: false
+extrinsic:
+  lidar_to_body_rpy:
+  - 0.0
+  - 0.3925
+  - 0.0
+  lidar_to_body_xyz:
+  - 0.07
+  - 0.0
+  - 0.072
+fans_controller:
+  gains:
+    fans_joint:
+      d: 1
+      i: 1
+      i_clamp: 1
+      p: 100
+  joints:
+  - fans_joint
+  type: position_controllers/JointTrajectoryController
+gazebo:
+  auto_disable_bodies: false
+  cfm: 0.0
+  contact_max_correcting_vel: 100.0
+  contact_surface_layer: 0.001
+  enable_ros_network: true
+  erp: 0.2
+  gravity_x: 0.0
+  gravity_y: 0.0
+  gravity_z: -9.8
+  max_contacts: 20
+  max_update_rate: 1000.0
+  sor_pgs_iters: 50
+  sor_pgs_precon_iters: 0
+  sor_pgs_rms_error_tol: 0.0
+  sor_pgs_w: 1.3
+  time_step: 0.001
+gazebo_ros_control:
+  pid_gains:
+    fans_joint:
+      antiwindup: false
+      d: 1.0
+      i: 0.01
+      i_clamp_max: 0.0
+      i_clamp_min: -0.0
+      p: 100.0
+generic_hw_control_loop:
+  cycle_time_error_threshold: 0.01
+  loop_hz: 300
+hardware_interface:
+  joints:
+  - fans_joint
+  sim_control_mode: 1
+initial_pose_frame:
+  body_frame: iris_0/base_link
+  input_odom_topic: /iris_0/mavros/vision_odom/odom
+  local_frame: map
+  output_odom_topic: /wtb/odom
+  source_frame: world
+input:
+  body_frame: iris_0/base_link
+  cloud_topic: /livox/lidar_filtered
+  lidar_frame: livox_link
+  odom_topic: /wtb/odom
+  use_tf: false
+  world_frame: map
+iris_0:
+  camera:
+    image_raw:
+      compressed:
+        format: jpeg
+        jpeg_optimize: false
+        jpeg_progressive: false
+        jpeg_quality: 80
+        jpeg_restart_interval: 0
+        png_level: 9
+      compressedDepth:
+        depth_max: 10.0
+        depth_quantization: 100.0
+        format: png
+        png_level: 1
+      theora:
+        keyframe_frequency: 64
+        optimize_for: 1
+        quality: 31
+        target_bitrate: 800000
+    imager_rate: 2.0
+  mavros:
+    camera:
+      frame_id: base_link
+    cmd:
+      use_comp_id_system_control: false
+    conn:
+      heartbeat_rate: 1.0
+      system_time_rate: 1.0
+      timeout: 10.0
+      timesync_rate: 10.0
+    distance_sensor:
+      hrlv_ez4_pub:
+        field_of_view: 0.0
+        frame_id: hrlv_ez4_sonar
+        id: 0
+        orientation: PITCH_270
+        send_tf: true
+        sensor_position:
+          x: 0.0
+          y: 0.0
+          z: -0.1
+      laser_1_sub:
+        id: 3
+        orientation: PITCH_270
+        subscriber: true
+      lidarlite_pub:
+        field_of_view: 0.0
+        frame_id: lidarlite_laser
+        id: 1
+        orientation: PITCH_270
+        send_tf: true
+        sensor_position:
+          x: 0.0
+          y: 0.0
+          z: -0.1
+      sonar_1_sub:
+        horizontal_fov_ratio: 1.0
+        id: 2
+        orientation: PITCH_270
+        subscriber: true
+        vertical_fov_ratio: 1.0
+    fake_gps:
+      eph: 2.0
+      epv: 2.0
+      fix_type: 3
+      geo_origin:
+        alt: 408.0
+        lat: 47.3667
+        lon: 8.55
+      gps_rate: 5.0
+      mocap_transform: true
+      satellites_visible: 5
+      tf:
+        child_frame_id: fix
+        frame_id: map
+        listen: false
+        rate_limit: 10.0
+        send: false
+      use_mocap: true
+      use_vision: false
+    fcu_protocol: v2.0
+    fcu_url: udp://:24540@localhost:34580
+    gcs_url: ''
+    global_position:
+      child_frame_id: base_link
+      frame_id: map
+      gps_uere: 1.0
+      rot_covariance: 99999.0
+      tf:
+        child_frame_id: base_link
+        frame_id: map
+        global_frame_id: earth
+        send: false
+      use_relative_alt: true
+    image:
+      frame_id: px4flow
+    imu:
+      angular_velocity_stdev: 0.0003490659 // 0.02 degrees
+      frame_id: base_link
+      linear_acceleration_stdev: 0.0003
+      magnetic_stdev: 0.0
+      orientation_stdev: 1.0
+    landing_target:
+      camera:
+        fov_x: 2.0071286398
+        fov_y: 2.0071286398
+      image:
+        height: 480
+        width: 640
+      land_target_type: VISION_FIDUCIAL
+      listen_lt: false
+      mav_frame: LOCAL_NED
+      target_size:
+        x: 0.3
+        y: 0.3
+      tf:
+        child_frame_id: camera_center
+        frame_id: landing_target
+        listen: false
+        rate_limit: 10.0
+        send: true
+    local_position:
+      frame_id: map
+      tf:
+        child_frame_id: base_link
+        frame_id: map
+        send: false
+        send_fcu: false
+    mission:
+      pull_after_gcs: true
+      use_mission_item_int: true
+    mocap:
+      use_pose: true
+      use_tf: false
+    mount:
+      debounce_s: 4.0
+      err_threshold_deg: 10.0
+      negate_measured_pitch: false
+      negate_measured_roll: false
+      negate_measured_yaw: false
+    odometry:
+      fcu:
+        map_id_des: map
+        odom_child_id_des: base_link
+        odom_parent_id_des: odom
+    plugin_blacklist:
+    - safety_area
+    - image_pub
+    - vibration
+    - distance_sensor
+    - rangefinder
+    - wheel_odometry
+    plugin_whitelist: []
+    px4flow:
+      frame_id: px4flow
+      ranger_fov: 0.118682
+      ranger_max_range: 5.0
+      ranger_min_range: 0.3
+    safety_area:
+      p1:
+        x: 1.0
+        y: 1.0
+        z: 1.0
+      p2:
+        x: -1.0
+        y: -1.0
+        z: -1.0
+    setpoint_accel:
+      send_force: false
+    setpoint_attitude:
+      reverse_thrust: false
+      tf:
+        child_frame_id: target_attitude
+        frame_id: map
+        listen: false
+        rate_limit: 50.0
+      use_quaternion: false
+    setpoint_position:
+      mav_frame: LOCAL_NED
+      tf:
+        child_frame_id: target_position
+        frame_id: map
+        listen: false
+        rate_limit: 50.0
+    setpoint_raw:
+      thrust_scaling: 1.0
+    setpoint_velocity:
+      mav_frame: LOCAL_NED
+    startup_px4_usb_quirk: false
+    sys:
+      disable_diag: false
+      min_voltage: 10.0
+    target_component_id: 1
+    target_system_id: 1
+    tdr_radio:
+      low_rssi: 40
+    time:
+      time_ref_source: fcu
+      timesync_avg_alpha: 0.6
+      timesync_mode: MAVLINK
+    vibration:
+      frame_id: base_link
+    vision_pose:
+      tf:
+        child_frame_id: vision_estimate
+        frame_id: odom
+        listen: false
+        rate_limit: 10.0
+    vision_speed:
+      listen_twist: true
+      twist_cov: true
+    wheel_odometry:
+      child_frame_id: base_link
+      count: 2
+      frame_id: odom
+      send_raw: true
+      send_twist: false
+      tf:
+        child_frame_id: base_link
+        frame_id: odom
+        send: false
+      use_rpm: false
+      vel_error: 0.1
+      wheel0:
+        radius: 0.05
+        x: 0.0
+        y: -0.15
+      wheel1:
+        radius: 0.05
+        x: 0.0
+        y: 0.15
+  model_description: "<?xml version=\"1.0\"?>\n<sdf version=\"1.5\">\n  <model name=\"\
+    iris_mid360_rgb\">\n    <include>\n      <uri>model://iris</uri>\n    </include>\n\
+    \    <include>\n      <uri>model://Mid360</uri>\n      <pose>0.07 0 0.072 0 0.3925\
+    \ 0</pose>\n    </include>\n    <joint name=\"livox_joint\" type=\"fixed\">\n\
+    \      <child>Mid360::livox_link</child>\n      <parent>iris::base_link</parent>\n\
+    \      <axis>\n        <xyz>0 0 1</xyz>\n        <limit>\n          <upper>0</upper>\n\
+    \          <lower>0</lower>\n        </limit>\n      </axis>\n    </joint>\n \
+    \   <include>\n      <uri>model://rgb_camera_640</uri>\n      <!-- Recessed under\
+    \ the front of the fuselage instead of floating ahead. -->\n      <pose>0.11 0\
+    \ 0 0 0 0</pose>\n    </include>\n    <joint name=\"rgb_camera_joint\" type=\"\
+    fixed\">\n      <child>rgb_camera_640::link</child>\n      <parent>iris::base_link</parent>\n\
+    \    </joint>\n  </model>\n</sdf>\n"
+  robotNamespace: iris_0
+joint_state_controller:
+  publish_rate: 50
+  type: joint_state_controller/JointStateController
+livox_to_pointcloud2:
+  cropped_topic: /livox/lidar_filtered
+  filter_frame_pitch: 0.3925
+  filter_frame_roll: 0.0
+  filter_frame_x: 0.07
+  filter_frame_y: 0.0
+  filter_frame_yaw: 0.0
+  filter_frame_z: 0.072
+  horizontal_fov_deg: 60.0
+  input_topic: /livox/lidar
+  max_range: 15.0
+  min_range: 0.0
+  output_frame_id: ''
+  queue_size: 10
+  use_3d_range: false
+  use_vertical_fov: true
+  vertical_fov_deg: 60.0
+  x_min: -1000000000.0
+  y_abs: -1.0
+  z_max: 1000000000.0
+  z_min: -1.0
+moveit_sim_hw_interface:
+  joint_model_group: todo_group_name
+  joint_model_group_pose: todo_state_name
+occupancy_grid:
+  enable: true
+  filtered_cloud_topic: /wtb/cloud_without_tower
+  free_threshold: -1.0
+  log_odds_hit: 0.85
+  log_odds_max: 3.5
+  log_odds_min: -2.0
+  log_odds_miss: -0.4
+  max_ray_length: 80.0
+  occupied_threshold: 1.0
+  publish_rate: 2.0
+  resolution: 0.2
+  window_above: 35.0
+  window_below: 18.0
+  window_radius_xy: 35.0
+path:
+  enable: true
+  max_points: 0
+  min_distance: 0.05
+  topic: /wtb/uav_path
+robot_description: "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<robot name=\"wind_generator_description\"\
+  >\n    <!--\n      Pitched-90 turbine variant.  Keep the established wind_generator_*\n\
+  \      frame names so the Gazebo lock plugin, MoveIt configuration and\n      inspection\
+  \ utilities remain compatible with the original simulation.\n    -->\n    <material\
+  \ name=\"wind_turbine_surface\">\n        <color rgba=\"0.82 0.82 0.82 1\" />\n\
+  \    </material>\n\n    <link name=\"wind_generator_base_link\">\n        <inertial>\n\
+  \            <origin rpy=\"0 0 0\" xyz=\"-7.10843281312989E-05 0.491296848849994\
+  \ 43.6344490261791\" />\n            <mass value=\"500408.414798168\" />\n     \
+  \       <inertia ixx=\"212632115.533089\" ixy=\"10.9440050203581\" ixz=\"377.864923222369\"\
+  \ iyy=\"212166431.458184\" iyz=\"-5110.69754849432\" izz=\"1134023.34164054\" />\n\
+  \        </inertial>\n        <visual>\n            <origin rpy=\"0 0 0\" xyz=\"\
+  0 0 0\" />\n            <geometry>\n                <mesh filename=\"/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/base_link.STL\"\
+  \ />\n            </geometry>\n            <material name=\"wind_turbine_surface\"\
+  \ />\n        </visual>\n        <collision>\n            <origin rpy=\"0 0 0\"\
+  \ xyz=\"0 0 0\" />\n            <geometry>\n                <mesh filename=\"/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/base_link.STL\"\
+  \ />\n            </geometry>\n        </collision>\n    </link>\n\n    <link name=\"\
+  wind_generator_rotor_link\">\n        <inertial>\n            <origin rpy=\"0 0\
+  \ 0\" xyz=\"-2.75491345601564E-05 -1.39576441191558E-05 1.40740943504022\" />\n\
+  \            <mass value=\"210138.068552735\" />\n            <inertia ixx=\"6446030.2620646\"\
+  \ ixy=\"-18.2882221466862\" ixz=\"-6.82734054048524\" iyy=\"6446109.93502176\" iyz=\"\
+  5.89207002545299\" izz=\"12749400.3079152\" />\n        </inertial>\n        <visual>\n\
+  \            <origin rpy=\"0 0 0\" xyz=\"0 0 0\" />\n            <geometry>\n  \
+  \              <mesh filename=\"/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/link1_pitched_90.STL\"\
+  \ />\n            </geometry>\n            <material name=\"wind_turbine_surface\"\
+  \ />\n        </visual>\n        <collision>\n            <origin rpy=\"0 0 0\"\
+  \ xyz=\"0 0 0\" />\n            <geometry>\n                <mesh filename=\"/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/link1_pitched_90.STL\"\
+  \ />\n            </geometry>\n        </collision>\n    </link>\n\n    <joint name=\"\
+  fans_joint\" type=\"revolute\">\n        <origin rpy=\"1.5708 -0.064022 0\" xyz=\"\
+  0.00010227 -1.9994 82.4\" />\n        <parent link=\"wind_generator_base_link\"\
+  \ />\n        <child link=\"wind_generator_rotor_link\" />\n        <axis xyz=\"\
+  0 0 1\" />\n        <limit effort=\"1000\" lower=\"-10000\" upper=\"10000\" velocity=\"\
+  1.0\" />\n    </joint>\n\n    <link name=\"wind_generator_world\" />\n\n    <joint\
+  \ name=\"base_joint\" type=\"fixed\">\n        <origin rpy=\"0 0 0\" xyz=\"0 0 0.01\"\
+  \ />\n        <parent link=\"wind_generator_world\" />\n        <child link=\"wind_generator_base_link\"\
+  \ />\n        <axis xyz=\"0 0 0\" />\n    </joint>\n\n    <transmission name=\"\
+  trans_fans_joint\">\n        <type>transmission_interface/SimpleTransmission</type>\n\
+  \        <joint name=\"fans_joint\">\n            <hardwareInterface>hardware_interface/PositionJointInterface</hardwareInterface>\n\
+  \        </joint>\n        <actuator name=\"fans_joint_motor\">\n            <hardwareInterface>hardware_interface/PositionJointInterface</hardwareInterface>\n\
+  \            <mechanicalReduction>1</mechanicalReduction>\n        </actuator>\n\
+  \    </transmission>\n\n    <gazebo>\n        <plugin name=\"wind_generator_pose_lock\"\
+  \ filename=\"/home/byz/WTBinspector_ws/devel/lib/libwind_generator_pose_lock_plugin.so\"\
+  \ />\n        <plugin name=\"gazebo_ros_control\" filename=\"libgazebo_ros_control.so\"\
+  >\n            <robotNamespace>/</robotNamespace>\n        </plugin>\n    </gazebo>\n\
+  </robot>\n"
+rosdistro: 'noetic
+
+  '
+roslaunch:
+  uris:
+    host_byz__36759: http://byz:36759/
+    host_byz__37455: http://byz:37455/
+    host_byz__42737: http://byz:42737/
+rosversion: '1.17.4
+
+  '
+run_id: bd5311a2-9724-11f1-a35f-d53983db9b8f
+sync:
+  max_time_diff: 0.05
+  strict_time_sync: false
+use_sim_time: true

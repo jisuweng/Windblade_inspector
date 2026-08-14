@@ -57,8 +57,6 @@ void WTBMappingNode::initializeRos()
 
   current_cloud_pub_ =
       nh_.advertise<sensor_msgs::PointCloud2>("/wtb/current_cloud_world", 1);
-  global_cloud_pub_ =
-      nh_.advertise<sensor_msgs::PointCloud2>("/wtb/global_cloud", 1);
   occupied_cloud_pub_ =
       nh_.advertise<sensor_msgs::PointCloud2>("/wtb/occupied_cloud", 1);
   free_cloud_pub_ =
@@ -81,10 +79,6 @@ void WTBMappingNode::initializeRos()
                     << config_.occupancy_grid.window_below << "m above="
                     << config_.occupancy_grid.window_above << "m (0=unbounded)");
   }
-  ROS_INFO_STREAM("[WTBMapping] global-cloud sliding window: xy="
-                  << config_.global_cloud.window_radius_xy << "m below="
-                  << config_.global_cloud.window_below << "m above="
-                  << config_.global_cloud.window_above << "m (0=unbounded)");
   if (config_.path.enable)
   {
     ROS_INFO_STREAM("[WTBMapping] publishing UAV path: " << config_.path.topic
@@ -135,7 +129,7 @@ void WTBMappingNode::cloudCallback(const livox_laser_simulation::CustomMsgConstP
 
   const Eigen::Isometry3d T_map_lidar = odomToTransform(odom) * T_body_lidar;
   const MappingUpdate update = pipeline_.process(
-      livoxCustomMsgToPCL(msg), T_map_lidar, ros::Time::now());
+      livoxCustomMsgToPCL(msg), T_map_lidar);
 
   publishMappingUpdate(update, msg->header.stamp);
 
@@ -239,12 +233,6 @@ void WTBMappingNode::publishMappingUpdate(const MappingUpdate& update, const ros
   current_cloud_pub_.publish(
       cloudToRosMsg(update.current_cloud_world, config_.input.world_frame, stamp));
 
-  if (update.publish_global_cloud)
-  {
-    global_cloud_pub_.publish(
-        cloudToRosMsg(update.global_cloud, config_.input.world_frame, stamp));
-  }
-
 }
 
 void WTBMappingNode::publishOccupancyUpdate(const MappingUpdate& update, const ros::Time& stamp)
@@ -319,7 +307,6 @@ void WTBMappingNode::publishDebugInfo(const MappingDebugStats& stats,
   ss << std::fixed << std::setprecision(3)
      << "[WTBMapping] current lidar points: " << stats.lidar_points
      << "\n[WTBMapping] current world points: " << stats.world_points
-     << "\n[WTBMapping] global cloud points: " << stats.global_cloud_points
      << "\n[WTBMapping] occupancy voxels: " << stats.occupancy_voxels
      << "\n[WTBMapping] occupied voxels: " << stats.occupied_voxels
      << "\n[WTBMapping] cloud-odom time diff: " << time_diff << " s"

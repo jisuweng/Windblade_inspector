@@ -31,19 +31,6 @@ struct ExtrinsicConfig
   std::vector<double> lidar_to_body_rpy{0.0, 0.0, 0.0};
 };
 
-struct GlobalCloudConfig
-{
-  bool enable = true;
-  double voxel_leaf_size = 0.10;
-  double publish_rate = 2.0;
-  int max_points = 3000000;
-  // 以当前雷达位置为中心的有限地图窗口。非正值表示该方向不裁剪，
-  // 以保持旧 launch 文件的行为；配置文件可显式启用滑动窗口。
-  double window_radius_xy = 0.0;
-  double window_below = 0.0;
-  double window_above = 0.0;
-};
-
 struct OccupancyGridConfig
 {
   bool enable = true;
@@ -59,8 +46,8 @@ struct OccupancyGridConfig
   double free_threshold = -1.0;
   double max_ray_length = 80.0;
   double publish_rate = 2.0;
-  // 与 global_cloud 相同的传感器中心滑动窗口。它清除实际的 log-odds
-  // 体素，而非仅在发布时隐藏旧点。
+  // 传感器中心滑动窗口。它清除实际的 log-odds 体素，
+  // 而非仅在发布时隐藏旧点。
   double window_radius_xy = 0.0;
   double window_below = 0.0;
   double window_above = 0.0;
@@ -85,7 +72,6 @@ struct MappingConfig
   InputConfig input;
   SyncConfig sync;
   ExtrinsicConfig extrinsic;
-  GlobalCloudConfig global_cloud;
   OccupancyGridConfig occupancy_grid;
   PathConfig path;
   DebugConfig debug;

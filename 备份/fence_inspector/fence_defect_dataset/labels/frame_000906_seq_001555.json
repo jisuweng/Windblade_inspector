@@ -1,0 +1,136 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          215.16129032258064,
+          196.7204301075269
+        ],
+        [
+          264.6236559139785,
+          247.25806451612905
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          414.6236559139785,
+          65.00000000000001
+        ],
+        [
+          536.6666666666666,
+          220.37634408602153
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          378.0645161290322,
+          152.0967741935484
+        ],
+        [
+          313.54838709677415,
+          99.40860215053765
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          158.70967741935485,
+          153.1720430107527
+        ],
+        [
+          196.88172043010755,
+          203.70967741935485
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          111.3978494623656,
+          165.53763440860217
+        ],
+        [
+          87.20430107526883,
+          129.51612903225808
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          114.08602150537635,
+          192.95698924731184
+        ],
+        [
+          143.65591397849462,
+          230.05376344086022
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          79.13978494623657,
+          201.0215053763441
+        ],
+        [
+          58.70967741935485,
+          171.98924731182797
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images_50/frame_000906_seq_001555.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

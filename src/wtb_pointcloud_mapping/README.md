@@ -1,6 +1,6 @@
 # wtb_pointcloud_mapping
 
-`wtb_pointcloud_mapping` implements the WTBInspector-style point cloud mapping layer for a Gazebo/Livox/PX4 workflow. It does pose-based direct stitching from ground-truth odometry, maintains a downsampled global point cloud, and maintains a sparse 3D log-odds occupancy grid.
+`wtb_pointcloud_mapping` implements the WTBInspector-style point cloud mapping layer for a Gazebo/Livox/PX4 workflow. It transforms each cropped scan with ground-truth odometry and maintains a sparse 3D log-odds occupancy grid.
 
 The launch file starts `initial_pose_frame_node` by default. It captures the
 first position from `/iris_0/mavros/vision_odom/odom`, defines that position as
@@ -29,11 +29,7 @@ src/ros_conversions.cpp
 
 include/wtb_pointcloud_mapping/mapping_pipeline.h
 src/mapping_pipeline.cpp
-  Owns the mapping flow: lidar cloud -> map cloud -> global cloud -> occupancy grid.
-
-include/wtb_pointcloud_mapping/pointcloud_stitcher.h
-src/pointcloud_stitcher.cpp
-  Handles map-frame transformation and global cloud accumulation.
+  Transforms each LiDAR scan into the map frame and updates occupancy data.
 
 include/wtb_pointcloud_mapping/occupancy_grid_3d.h
 src/occupancy_grid_3d.cpp
@@ -69,24 +65,18 @@ This workspace vendors a `livox_laser_simulation` package that defines `CustomMs
 
 ## Launch
 
-Start mapping only:
+Start mapping with the downstream inspection RViz displays:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_mapping.launch
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch
 ```
 
-This command no longer starts tower control-point generation. It starts the
-mapping-specific RViz config by default. To run the mapper without RViz:
+This is the package's canonical launch command. It starts
+`initial_pose_frame_node`, `wtb_mapping_node`, and the downstream inspection
+RViz configuration by default. To run the mapper without RViz:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_mapping.launch use_rviz:=false
-```
-
-Start mapping and control-point generation together through the launch-only
-bringup package:
-
-```bash
-roslaunch wtb_inspection_bringup wtb_inspection.launch
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch use_rviz:=false
 ```
 
 The mapper has a single point-cloud subscription:
@@ -128,7 +118,6 @@ The node publishes:
 
 ```text
 /wtb/current_cloud_world  sensor_msgs/PointCloud2
-/wtb/global_cloud         sensor_msgs/PointCloud2
 /wtb/occupied_cloud       sensor_msgs/PointCloud2
 /wtb/free_cloud           sensor_msgs/PointCloud2, enabled by debug/publish_free_cloud
 /wtb/uav_path             nav_msgs/Path
@@ -137,29 +126,17 @@ The node publishes:
 
 All output point clouds use `header.frame_id = world_frame`, which defaults to `map`.
 
-Tower geometry and control-point generation now live in the independent
-`wtb_control_point_generator` package. The only runtime connection is through
-`/wtb/current_cloud_world` and `/wtb/odom`; this package does not link or launch
-the detector.
-
 ## RViz
 
-The launch file opens RViz automatically with `rviz/mapping_only.rviz`. The
-combined mapping/detector/filter view lives in `wtb_inspection_bringup`. If you
-open RViz manually, use:
+The launch file opens RViz automatically with the workspace-level
+`../../rviz/wtb_inspection.rviz`. To open the same configuration manually:
 
-```text
-Fixed Frame: map
+```bash
+rviz -d "$(rospack find wtb_pointcloud_mapping)/../../rviz/wtb_inspection.rviz"
 ```
 
-Add `PointCloud2` displays:
-
-```text
-/wtb/current_cloud_world
-/wtb/global_cloud
-/wtb/occupied_cloud
-/wtb/uav_path
-```
+The configuration uses `map` as its fixed frame and groups displays by the
+inspection stage.
 
 Enable `/wtb/free_cloud` only when needed, because free voxels can be much denser than occupied voxels.
 
@@ -181,16 +158,11 @@ sync/max_time_diff
 sync/strict_time_sync
 extrinsic/lidar_to_body_xyz
 extrinsic/lidar_to_body_rpy
-global_cloud/voxel_leaf_size
-global_cloud/max_points
 occupancy_grid/resolution
 occupancy_grid/max_ray_length
 occupancy_grid/window_radius_xy
 occupancy_grid/window_below
 occupancy_grid/window_above
-global_cloud/window_radius_xy
-global_cloud/window_below
-global_cloud/window_above
 path/topic
 path/min_distance
 path/max_points
@@ -199,8 +171,7 @@ debug/publish_free_cloud
 
 `window_radius_xy`, `window_below`, and `window_above` form a sensor-centered
 sliding window (metres). A value of `0` leaves that direction unbounded. The
-occupancy-grid window removes old log-odds voxels from storage, while the
-global-cloud window prevents historical raw returns from staying in RViz.
+occupancy-grid window removes old log-odds voxels from storage.
 
 `extrinsic/lidar_to_body_xyz` and `extrinsic/lidar_to_body_rpy` define `T_body_lidar`, so they transform a point from LiDAR coordinates into body coordinates. RPY is in radians and uses yaw-pitch-roll composition:
 
@@ -218,7 +189,7 @@ Start with:
 rostopic echo /wtb/map_debug_info
 ```
 
-The debug string includes current LiDAR points, current world points, global cloud points, total occupancy voxels, occupied voxels, cloud-odom time difference, and processing time.
+The debug string includes current LiDAR points, current world points, total occupancy voxels, occupied voxels, cloud-odom time difference, and processing time.
 
 If the stitched cloud is doubled, thick, stretched, or tilted, check these first:
 

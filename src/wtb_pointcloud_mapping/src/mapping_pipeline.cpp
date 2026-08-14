@@ -16,27 +16,59 @@ ros::Duration periodFromRate(double rate)
   }
   return ros::Duration(1.0 / rate);
 }
+
+pcl::PointCloud<pcl::PointXYZI>::Ptr transformToWorld(
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_lidar,
+    const Eigen::Isometry3d& T_map_lidar)
+{
+  pcl::PointCloud<pcl::PointXYZI>::Ptr cloud_world(new pcl::PointCloud<pcl::PointXYZI>);
+  cloud_world->height = 1;
+  cloud_world->is_dense = false;
+
+  if (!cloud_lidar || cloud_lidar->empty())
+  {
+    cloud_world->width = 0;
+    return cloud_world;
+  }
+
+  cloud_world->points.reserve(cloud_lidar->points.size());
+  for (const auto& point_lidar : cloud_lidar->points)
+  {
+    if (!std::isfinite(point_lidar.x) || !std::isfinite(point_lidar.y) ||
+        !std::isfinite(point_lidar.z))
+    {
+      continue;
+    }
+
+    const Eigen::Vector3d point_map =
+        T_map_lidar * Eigen::Vector3d(point_lidar.x, point_lidar.y, point_lidar.z);
+    if (!std::isfinite(point_map.x()) || !std::isfinite(point_map.y()) ||
+        !std::isfinite(point_map.z()))
+    {
+      continue;
+    }
+
+    pcl::PointXYZI point_world;
+    point_world.x = static_cast<float>(point_map.x());
+    point_world.y = static_cast<float>(point_map.y());
+    point_world.z = static_cast<float>(point_map.z());
+    point_world.intensity = point_lidar.intensity;
+    cloud_world->points.push_back(point_world);
+  }
+
+  cloud_world->width = static_cast<std::uint32_t>(cloud_world->points.size());
+  return cloud_world;
+}
 }  // namespace
 
 MappingPipeline::MappingPipeline()
-  : stitcher_(),
-    occupancy_grid_(0.2),
-    global_publish_period_(periodFromRate(2.0)),
+  : occupancy_grid_(0.2),
     occupancy_publish_period_(periodFromRate(2.0))
 {
 }
 
 void MappingPipeline::configure(const MappingConfig& config)
 {
-  global_enable_ = config.global_cloud.enable;
-  stitcher_.setGlobalCloudParams(global_enable_,
-                                 config.global_cloud.voxel_leaf_size,
-                                 static_cast<std::size_t>(std::max(0, config.global_cloud.max_points)),
-                                 config.global_cloud.window_radius_xy,
-                                 config.global_cloud.window_below,
-                                 config.global_cloud.window_above);
-  global_publish_period_ = periodFromRate(config.global_cloud.publish_rate);
-
   occupancy_enable_ = config.occupancy_grid.enable;
   occupancy_max_ray_length_ = config.occupancy_grid.max_ray_length;
   occupancy_window_radius_xy_ = std::max(0.0, config.occupancy_grid.window_radius_xy);
@@ -56,27 +88,14 @@ void MappingPipeline::configure(const MappingConfig& config)
 
 MappingUpdate MappingPipeline::process(
     const pcl::PointCloud<pcl::PointXYZI>::Ptr& cloud_lidar,
-    const Eigen::Isometry3d& T_map_lidar,
-    const ros::Time& now)
+    const Eigen::Isometry3d& T_map_lidar)
 {
   MappingUpdate update;
   update.debug.lidar_points = cloud_lidar ? cloud_lidar->points.size() : 0;
-  update.current_cloud_world = stitcher_.transformToWorld(cloud_lidar, T_map_lidar);
+  update.current_cloud_world = transformToWorld(cloud_lidar, T_map_lidar);
   update.debug.world_points =
       update.current_cloud_world ? update.current_cloud_world->points.size() : 0;
 
-  if (global_enable_)
-  {
-    stitcher_.addToGlobalCloud(update.current_cloud_world, T_map_lidar.translation());
-    if (shouldPublish(now, last_global_publish_time_, global_publish_period_))
-    {
-      update.global_cloud = stitcher_.getGlobalCloud();
-      update.publish_global_cloud = true;
-      last_global_publish_time_ = now;
-    }
-  }
-
-  update.debug.global_cloud_points = stitcher_.globalCloudSize();
   update.debug.occupancy_voxels = occupancy_grid_.size();
   update.debug.occupied_voxels = occupancy_grid_.countOccupied();
   return update;
@@ -112,7 +131,6 @@ MappingUpdate MappingPipeline::processFilteredOccupancy(
     update.publish_free_cloud = true;
     last_free_publish_time_ = now;
   }
-  update.debug.global_cloud_points = stitcher_.globalCloudSize();
   update.debug.occupancy_voxels = occupancy_grid_.size();
   update.debug.occupied_voxels = occupancy_grid_.countOccupied();
   return update;

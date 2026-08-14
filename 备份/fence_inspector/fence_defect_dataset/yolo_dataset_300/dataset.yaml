@@ -1,0 +1,7 @@
+path: /home/byz/fence_inspector/fence_defect_dataset/yolo_dataset_300
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: BF

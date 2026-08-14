@@ -21,6 +21,8 @@
   <depend>pcl_conversions</depend>
   <depend>livox_laser_simulation</depend>
 
+  <exec_depend>rviz</exec_depend>
+
   <export>
   </export>
 </package>

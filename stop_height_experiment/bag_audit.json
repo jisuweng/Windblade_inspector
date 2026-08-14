@@ -1,0 +1,561 @@
+{
+  "all_valid": true,
+  "bags": [
+    {
+      "bag": "stopangle_000.bag",
+      "path": "/home/byz/WTBinspector_ws/stopangle_000.bag",
+      "valid": true,
+      "errors": [],
+      "warnings": [
+        "/fans_controller/command absent (acceptable because /joint_states is present)",
+        "fans_joint velocity field is inconsistent with its stationary position trace"
+      ],
+      "duration_s": 101.268,
+      "size_bytes": 1042024526,
+      "expected_angle_deg": 0.0,
+      "actual_angle_deg_mod120": 119.9994877778187,
+      "angle_error_deg": 0.0005122221812996486,
+      "angle_std_deg": 6.0198309168842995e-05,
+      "angle_position_range_deg": 0.00019313124462183156,
+      "angle_net_drift_deg": 0.00019313124462183156,
+      "angle_derivative_p99_deg_s": 2.1298673479946517e-06,
+      "angle_reported_velocity_p99_deg_s": 0.48418278327570324,
+      "hub_map_xyz": [
+        0.00010225620283528593,
+        10.000600051162962,
+        82.31090091276748
+      ],
+      "odom_z_start_m": -2.0972200591440338e-07,
+      "odom_z_end_m": 91.66660177168893,
+      "odom_z_min_m": -2.8513460818835323e-07,
+      "odom_z_max_m": 91.66660177168893,
+      "height_above_hub_m": 9.355700858921452,
+      "median_climb_speed_m_s": 1.0016440226589758,
+      "ascending_sample_fraction": 1.0,
+      "command_z_median_m_s": 1.0,
+      "rgb_meta": [
+        640,
+        480,
+        "rgb8",
+        "camera_link"
+      ],
+      "depth_meta": [
+        640,
+        480,
+        "32FC1",
+        "camera_link"
+      ],
+      "camera_meta": [
+        640,
+        480,
+        465.60148469763925,
+        465.60148469763925,
+        320.5,
+        240.5,
+        "camera_link"
+      ],
+      "rgb_depth_sync_p95_ms": 0.0,
+      "rgb_depth_sync_max_ms": 0.0,
+      "sampled_depth_valid_ratio_median": 0.07162434895833333,
+      "tower_frozen_stamp_s": null,
+      "tower_frozen_odom_z_m": NaN,
+      "tower_free_rotor_interval_nonempty_ratio": 1.0,
+      "wind_generator_model_drift_m": 0.0,
+      "clouds": {
+        "/wtb/current_cloud_world": {
+          "messages": 1013,
+          "points_median": 265.0,
+          "points_max": 2011,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/cloud_without_tower": {
+          "messages": 1008,
+          "points_median": 0.0,
+          "points_max": 689,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/occupied_cloud": {
+          "messages": 179,
+          "points_median": 0.0,
+          "points_max": 2774,
+          "frames": [
+            "map"
+          ]
+        }
+      },
+      "topic_rates_hz": {
+        "/clock": 1000.0394991507683,
+        "/tf": 80.01540466879962,
+        "/tf_static": 0.02962436307619386,
+        "/joint_states": 50.00592487261524,
+        "/gazebo/model_states": 1000.0394991507683,
+        "/wtb/odom": 29.999605008492317,
+        "/iris_0/mavros/vision_odom/odom": 30.009479796184383,
+        "/livox/lidar": 10.003159932061461,
+        "/livox/lidar_filtered": 10.003159932061461,
+        "/wtb/current_cloud_world": 10.003159932061461,
+        "/wtb/cloud_without_tower": 9.953785993601137,
+        "/wtb/removed_tower_cloud": 9.953785993601137,
+        "/wtb/occupied_cloud": 1.767586996879567,
+        "/iris_0/camera/image_raw": 19.097839396452976,
+        "/iris_0/camera/camera_info": 19.087964608760913,
+        "/iris_0/camera/depth/accumulated": 10.003159932061461,
+        "/wtb/tower_profile/status": 9.963660781293202,
+        "/wtb/tower_profile/ready": 9.963660781293202,
+        "/wtb/tower_profile/reference": 31.35245092230517,
+        "/wtb/tower_profile/axis_reference": 35.73685665758186,
+        "/wtb/tower_profile/axis_reference_identity": 35.7269818698898,
+        "/wtb/map_debug_info": 10.003159932061461,
+        "/xtdrone/iris_0/cmd_vel_enu": 29.989730220800254
+      }
+    },
+    {
+      "bag": "stopangle_015.bag",
+      "path": "/home/byz/WTBinspector_ws/stopangle_015.bag",
+      "valid": true,
+      "errors": [],
+      "warnings": [
+        "/fans_controller/command absent (acceptable because /joint_states is present)"
+      ],
+      "duration_s": 97.83200000000001,
+      "size_bytes": 1002055479,
+      "expected_angle_deg": 15.0,
+      "actual_angle_deg_mod120": 14.999994842219184,
+      "angle_error_deg": 5.157780819331492e-06,
+      "angle_std_deg": 5.604084447019367e-07,
+      "angle_position_range_deg": 1.9389390590873745e-06,
+      "angle_net_drift_deg": 1.9389390590873745e-06,
+      "angle_derivative_p99_deg_s": 2.0378969622921886e-08,
+      "angle_reported_velocity_p99_deg_s": 0.00488370499024943,
+      "hub_map_xyz": [
+        0.00010224431277537519,
+        10.000600095254981,
+        82.31090100995576
+      ],
+      "odom_z_start_m": -1.9176770077455885e-07,
+      "odom_z_end_m": 90.33641513286702,
+      "odom_z_min_m": -2.5452862335850757e-07,
+      "odom_z_max_m": 90.33641513286702,
+      "height_above_hub_m": 8.025514122911261,
+      "median_climb_speed_m_s": 0.9995557115945691,
+      "ascending_sample_fraction": 1.0,
+      "command_z_median_m_s": 1.0,
+      "rgb_meta": [
+        640,
+        480,
+        "rgb8",
+        "camera_link"
+      ],
+      "depth_meta": [
+        640,
+        480,
+        "32FC1",
+        "camera_link"
+      ],
+      "camera_meta": [
+        640,
+        480,
+        465.60148469763925,
+        465.60148469763925,
+        320.5,
+        240.5,
+        "camera_link"
+      ],
+      "rgb_depth_sync_p95_ms": 0.0,
+      "rgb_depth_sync_max_ms": 33.99999999999892,
+      "sampled_depth_valid_ratio_median": 0.07418294270833334,
+      "tower_frozen_stamp_s": null,
+      "tower_frozen_odom_z_m": NaN,
+      "tower_free_rotor_interval_nonempty_ratio": 1.0,
+      "wind_generator_model_drift_m": 0.0,
+      "clouds": {
+        "/wtb/current_cloud_world": {
+          "messages": 978,
+          "points_median": 270.0,
+          "points_max": 2025,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/cloud_without_tower": {
+          "messages": 970,
+          "points_median": 0.0,
+          "points_max": 593,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/occupied_cloud": {
+          "messages": 174,
+          "points_median": 0.0,
+          "points_max": 2691,
+          "frames": [
+            "map"
+          ]
+        }
+      },
+      "topic_rates_hz": {
+        "/clock": 1000.020443208766,
+        "/tf": 79.97383269277945,
+        "/tf_static": 0.030664813149071875,
+        "/joint_states": 50.004088641753206,
+        "/gazebo/model_states": 1000.010221604383,
+        "/wtb/odom": 29.990187259792293,
+        "/iris_0/mavros/vision_odom/odom": 30.00040886417532,
+        "/livox/lidar": 9.996729086597432,
+        "/livox/lidar_filtered": 9.996729086597432,
+        "/wtb/current_cloud_world": 9.996729086597432,
+        "/wtb/cloud_without_tower": 9.91495625153324,
+        "/wtb/removed_tower_cloud": 9.91495625153324,
+        "/wtb/occupied_cloud": 1.7785591626461688,
+        "/iris_0/camera/image_raw": 19.05307056995666,
+        "/iris_0/camera/camera_info": 19.042848965573636,
+        "/iris_0/camera/depth/accumulated": 10.006950690980455,
+        "/wtb/tower_profile/status": 9.925177855916264,
+        "/wtb/tower_profile/ready": 9.925177855916264,
+        "/wtb/tower_profile/reference": 31.441655082181697,
+        "/wtb/tower_profile/axis_reference": 35.48941041785918,
+        "/wtb/tower_profile/axis_reference_identity": 35.48941041785918,
+        "/wtb/map_debug_info": 9.996729086597432,
+        "/xtdrone/iris_0/cmd_vel_enu": 29.97996565540927
+      }
+    },
+    {
+      "bag": "stopangle_030.bag",
+      "path": "/home/byz/WTBinspector_ws/stopangle_030.bag",
+      "valid": true,
+      "errors": [],
+      "warnings": [
+        "/fans_controller/command absent (acceptable because /joint_states is present)"
+      ],
+      "duration_s": 87.864,
+      "size_bytes": 872087913,
+      "expected_angle_deg": 30.0,
+      "actual_angle_deg_mod120": 29.99999501928136,
+      "angle_error_deg": 4.980718642855209e-06,
+      "angle_std_deg": 5.041554742124475e-07,
+      "angle_position_range_deg": 1.7422555380619542e-06,
+      "angle_net_drift_deg": 1.7422555380619542e-06,
+      "angle_derivative_p99_deg_s": 2.0042634218957013e-08,
+      "angle_reported_velocity_p99_deg_s": 0.0046651030979370026,
+      "hub_map_xyz": [
+        0.00010225004660509484,
+        10.000600073992185,
+        82.31090096308802
+      ],
+      "odom_z_start_m": 4.484522456547031,
+      "odom_z_end_m": 93.02822300011677,
+      "odom_z_min_m": 4.484522456547031,
+      "odom_z_max_m": 93.02822300011677,
+      "height_above_hub_m": 10.717322037028751,
+      "median_climb_speed_m_s": 1.0025784305750114,
+      "ascending_sample_fraction": 1.0,
+      "command_z_median_m_s": 1.0,
+      "rgb_meta": [
+        640,
+        480,
+        "rgb8",
+        "camera_link"
+      ],
+      "depth_meta": [
+        640,
+        480,
+        "32FC1",
+        "camera_link"
+      ],
+      "camera_meta": [
+        640,
+        480,
+        465.60148469763925,
+        465.60148469763925,
+        320.5,
+        240.5,
+        "camera_link"
+      ],
+      "rgb_depth_sync_p95_ms": 0.0,
+      "rgb_depth_sync_max_ms": 0.0,
+      "sampled_depth_valid_ratio_median": 0.0745703125,
+      "tower_frozen_stamp_s": null,
+      "tower_frozen_odom_z_m": NaN,
+      "tower_free_rotor_interval_nonempty_ratio": 1.0,
+      "wind_generator_model_drift_m": 0.0,
+      "clouds": {
+        "/wtb/current_cloud_world": {
+          "messages": 878,
+          "points_median": 273.0,
+          "points_max": 622,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/cloud_without_tower": {
+          "messages": 878,
+          "points_median": 0.0,
+          "points_max": 531,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/occupied_cloud": {
+          "messages": 159,
+          "points_median": 0.0,
+          "points_max": 2751,
+          "frames": [
+            "map"
+          ]
+        }
+      },
+      "topic_rates_hz": {
+        "/clock": 1000.0113812255303,
+        "/tf": 79.98725302740598,
+        "/tf_static": 0.03414367659109533,
+        "/joint_states": 49.997723754893926,
+        "/gazebo/model_states": 999.9886187744696,
+        "/wtb/odom": 29.989529272512062,
+        "/iris_0/mavros/vision_odom/odom": 29.989529272512062,
+        "/livox/lidar": 9.992716015660566,
+        "/livox/lidar_filtered": 9.992716015660566,
+        "/wtb/current_cloud_world": 9.992716015660566,
+        "/wtb/cloud_without_tower": 9.992716015660566,
+        "/wtb/removed_tower_cloud": 9.992716015660566,
+        "/wtb/occupied_cloud": 1.8096148593280523,
+        "/iris_0/camera/image_raw": 19.029409086770464,
+        "/iris_0/camera/camera_info": 19.018027861240096,
+        "/iris_0/camera/depth/accumulated": 9.992716015660566,
+        "/wtb/tower_profile/status": 10.00409724119093,
+        "/wtb/tower_profile/ready": 10.00409724119093,
+        "/wtb/tower_profile/reference": 35.07693708458527,
+        "/wtb/tower_profile/axis_reference": 39.98224528817263,
+        "/wtb/tower_profile/axis_reference_identity": 39.98224528817263,
+        "/wtb/map_debug_info": 9.992716015660566,
+        "/xtdrone/iris_0/cmd_vel_enu": 29.978148046981698
+      }
+    },
+    {
+      "bag": "stopangle_060.bag",
+      "path": "/home/byz/WTBinspector_ws/stopangle_060.bag",
+      "valid": true,
+      "errors": [],
+      "warnings": [
+        "/fans_controller/command absent (acceptable because /joint_states is present)"
+      ],
+      "duration_s": 88.646,
+      "size_bytes": 875348469,
+      "expected_angle_deg": 60.0,
+      "actual_angle_deg_mod120": 59.99999476309581,
+      "angle_error_deg": 5.2369041867450505e-06,
+      "angle_std_deg": 5.074134466732779e-07,
+      "angle_position_range_deg": 1.757259873613748e-06,
+      "angle_net_drift_deg": 1.757259873613748e-06,
+      "angle_derivative_p99_deg_s": 2.0257253652288716e-08,
+      "angle_reported_velocity_p99_deg_s": 0.004875348016972308,
+      "hub_map_xyz": [
+        0.0001022500732012829,
+        10.000600073893558,
+        82.31090096287062
+      ],
+      "odom_z_start_m": 0.34127557982336537,
+      "odom_z_end_m": 90.3869722949207,
+      "odom_z_min_m": 0.34127557982336537,
+      "odom_z_max_m": 90.3869722949207,
+      "height_above_hub_m": 8.076071332050077,
+      "median_climb_speed_m_s": 1.0017226646628452,
+      "ascending_sample_fraction": 1.0,
+      "command_z_median_m_s": 1.0,
+      "rgb_meta": [
+        640,
+        480,
+        "rgb8",
+        "camera_link"
+      ],
+      "depth_meta": [
+        640,
+        480,
+        "32FC1",
+        "camera_link"
+      ],
+      "camera_meta": [
+        640,
+        480,
+        465.60148469763925,
+        465.60148469763925,
+        320.5,
+        240.5,
+        "camera_link"
+      ],
+      "rgb_depth_sync_p95_ms": 0.0,
+      "rgb_depth_sync_max_ms": 33.99999999999892,
+      "sampled_depth_valid_ratio_median": 0.075517578125,
+      "tower_frozen_stamp_s": 104.022,
+      "tower_frozen_odom_z_m": 77.6086660766129,
+      "tower_free_rotor_interval_nonempty_ratio": 1.0,
+      "wind_generator_model_drift_m": 0.0,
+      "clouds": {
+        "/wtb/current_cloud_world": {
+          "messages": 886,
+          "points_median": 284.0,
+          "points_max": 1890,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/cloud_without_tower": {
+          "messages": 884,
+          "points_median": 60.0,
+          "points_max": 648,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/occupied_cloud": {
+          "messages": 160,
+          "points_median": 233.5,
+          "points_max": 2740,
+          "frames": [
+            "map"
+          ]
+        }
+      },
+      "topic_rates_hz": {
+        "/clock": 1000.1128082485391,
+        "/tf": 80.00360986395326,
+        "/tf_static": 0.03384247456173996,
+        "/joint_states": 49.996615752543825,
+        "/gazebo/model_states": 999.9887191751461,
+        "/wtb/odom": 29.995713286555514,
+        "/iris_0/mavros/vision_odom/odom": 30.006994111409426,
+        "/livox/lidar": 9.9948108205672,
+        "/livox/lidar_filtered": 9.9948108205672,
+        "/wtb/current_cloud_world": 9.9948108205672,
+        "/wtb/cloud_without_tower": 9.972249170859373,
+        "/wtb/removed_tower_cloud": 9.972249170859373,
+        "/wtb/occupied_cloud": 1.804931976626131,
+        "/iris_0/camera/image_raw": 18.681045958080453,
+        "/iris_0/camera/camera_info": 18.66976513322654,
+        "/iris_0/camera/depth/accumulated": 10.006091645421114,
+        "/wtb/tower_profile/status": 9.983529995713287,
+        "/wtb/tower_profile/ready": 9.983529995713287,
+        "/wtb/tower_profile/reference": 39.08805811880965,
+        "/wtb/tower_profile/axis_reference": 39.08805811880965,
+        "/wtb/tower_profile/axis_reference_identity": 39.09933894366356,
+        "/wtb/map_debug_info": 9.9948108205672,
+        "/xtdrone/iris_0/cmd_vel_enu": 29.995713286555514
+      }
+    },
+    {
+      "bag": "stopangle_090.bag",
+      "path": "/home/byz/WTBinspector_ws/stopangle_090.bag",
+      "valid": true,
+      "errors": [],
+      "warnings": [
+        "/fans_controller/command absent (acceptable because /joint_states is present)"
+      ],
+      "duration_s": 102.98899999999999,
+      "size_bytes": 1058473040,
+      "expected_angle_deg": 90.0,
+      "actual_angle_deg_mod120": 89.99999492941967,
+      "angle_error_deg": 5.0705803289474716e-06,
+      "angle_std_deg": 5.900891782865141e-07,
+      "angle_position_range_deg": 2.0389058192904486e-06,
+      "angle_net_drift_deg": 2.0389058192904486e-06,
+      "angle_derivative_p99_deg_s": 2.0042989490324893e-08,
+      "angle_reported_velocity_p99_deg_s": 0.00485341168430883,
+      "hub_map_xyz": [
+        0.00010223972257622219,
+        10.000600112276821,
+        82.31090104747553
+      ],
+      "odom_z_start_m": -2.1014394684104598e-07,
+      "odom_z_end_m": 94.00830066112927,
+      "odom_z_min_m": -2.948744863423558e-07,
+      "odom_z_max_m": 94.00830066112927,
+      "height_above_hub_m": 11.697399613653744,
+      "median_climb_speed_m_s": 0.9957102176467698,
+      "ascending_sample_fraction": 1.0,
+      "command_z_median_m_s": 1.0,
+      "rgb_meta": [
+        640,
+        480,
+        "rgb8",
+        "camera_link"
+      ],
+      "depth_meta": [
+        640,
+        480,
+        "32FC1",
+        "camera_link"
+      ],
+      "camera_meta": [
+        640,
+        480,
+        465.60148469763925,
+        465.60148469763925,
+        320.5,
+        240.5,
+        "camera_link"
+      ],
+      "rgb_depth_sync_p95_ms": 0.0,
+      "rgb_depth_sync_max_ms": 0.0,
+      "sampled_depth_valid_ratio_median": 0.0754150390625,
+      "tower_frozen_stamp_s": null,
+      "tower_frozen_odom_z_m": NaN,
+      "tower_free_rotor_interval_nonempty_ratio": 1.0,
+      "wind_generator_model_drift_m": 0.0,
+      "clouds": {
+        "/wtb/current_cloud_world": {
+          "messages": 1030,
+          "points_median": 275.0,
+          "points_max": 2009,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/cloud_without_tower": {
+          "messages": 1029,
+          "points_median": 0.0,
+          "points_max": 563,
+          "frames": [
+            "map"
+          ]
+        },
+        "/wtb/occupied_cloud": {
+          "messages": 184,
+          "points_median": 0.0,
+          "points_max": 2779,
+          "frames": [
+            "map"
+          ]
+        }
+      },
+      "topic_rates_hz": {
+        "/clock": 1000.0000000000001,
+        "/tf": 80.00854460185069,
+        "/tf_static": 0.02912932449096506,
+        "/joint_states": 50.00534037615668,
+        "/gazebo/model_states": 999.9708706755091,
+        "/wtb/odom": 29.993494450863686,
+        "/iris_0/mavros/vision_odom/odom": 29.993494450863686,
+        "/livox/lidar": 10.001068075231336,
+        "/livox/lidar_filtered": 10.001068075231336,
+        "/wtb/current_cloud_world": 10.001068075231336,
+        "/wtb/cloud_without_tower": 9.991358300401014,
+        "/wtb/removed_tower_cloud": 9.991358300401014,
+        "/wtb/occupied_cloud": 1.78659856877919,
+        "/iris_0/camera/image_raw": 19.021448892600183,
+        "/iris_0/camera/camera_info": 19.01173911776986,
+        "/iris_0/camera/depth/accumulated": 10.010777850061658,
+        "/wtb/tower_profile/status": 10.001068075231336,
+        "/wtb/tower_profile/ready": 10.001068075231336,
+        "/wtb/tower_profile/reference": 30.391595218906875,
+        "/wtb/tower_profile/axis_reference": 35.489227004825764,
+        "/wtb/tower_profile/axis_reference_identity": 35.47951722999544,
+        "/wtb/map_debug_info": 10.001068075231336,
+        "/xtdrone/iris_0/cmd_vel_enu": 29.993494450863686
+      }
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "version": "5.6.0",
+  "flags": {},
+  "shapes": [
+    {
+      "label": "BF",
+      "points": [
+        [
+          282.9032258064516,
+          119.83870967741936
+        ],
+        [
+          336.1290322580645,
+          206.3978494623656
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          384.51612903225805,
+          4.247311827957008
+        ],
+        [
+          639.0,
+          148.8282951240955
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          214.62365591397852,
+          180.05376344086025
+        ],
+        [
+          245.2688172043011,
+          217.68817204301078
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          182.36559139784944,
+          66.07526881720432
+        ],
+        [
+          205.48387096774192,
+          105.32258064516131
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          150.10752688172045,
+          126.82795698924733
+        ],
+        [
+          163.01075268817206,
+          155.3225806451613
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    },
+    {
+      "label": "BF",
+      "points": [
+        [
+          135.05376344086022,
+          81.12903225806453
+        ],
+        [
+          151.18279569892476,
+          104.78494623655915
+        ]
+      ],
+      "group_id": null,
+      "description": "",
+      "shape_type": "rectangle",
+      "flags": {},
+      "mask": null
+    }
+  ],
+  "imagePath": "../images_50/frame_000640_seq_001289.jpg",
+  "imageData": null,
+  "imageHeight": 480,
+  "imageWidth": 640
+}

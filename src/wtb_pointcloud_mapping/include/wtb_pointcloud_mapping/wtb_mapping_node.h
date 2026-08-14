@@ -57,7 +57,6 @@ private:
   ros::Subscriber odom_sub_;
 
   ros::Publisher current_cloud_pub_;
-  ros::Publisher global_cloud_pub_;
   ros::Publisher occupied_cloud_pub_;
   ros::Publisher free_cloud_pub_;
   ros::Publisher path_pub_;
