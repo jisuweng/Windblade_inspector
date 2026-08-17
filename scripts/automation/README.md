@@ -1,9 +1,9 @@
 # WTBInspector automated simulation experiments
 
 The batch runner starts a fresh simulation for every angle/repeat, locks the
-fan joint, records a bag, requests the existing one-button takeoff workflow,
-waits for the configured outcome, shuts down only the processes it owns, and
-writes one `result.json` per trial plus a `summary.csv`.
+fan joint, records a bag, runs tower climb/stop and then blade inspection,
+shuts down only the processes it owns, and writes `tower_result.json`, a full
+chain `result.json`, and a `summary.csv` per trial.
 
 ## Validate without starting Gazebo
 
@@ -34,4 +34,3 @@ WINDBLADE_AUTO_OUTPUT_ROOT=/path/to/output
 
 Press `Ctrl+C` in the batch terminal to safely finish the active bag and stop
 the current trial. The runner does not use global `killall` cleanup.
-

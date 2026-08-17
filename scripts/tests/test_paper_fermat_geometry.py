@@ -13,7 +13,7 @@ from std_msgs.msg import Header
 
 PIPELINE_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "blade_inspection_pipeline_not_import.py")
+    "停机角估计.py")
 SPEC = importlib.util.spec_from_file_location("blade_pipeline_for_test", PIPELINE_PATH)
 PIPELINE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PIPELINE)

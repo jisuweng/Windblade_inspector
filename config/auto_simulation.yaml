@@ -1,9 +1,9 @@
 schema_version: 1
-experiment_name: stop_angle_batch
+experiment_name: tower_blade_full_pipeline
 
 angles: [0, 15, 30, 45, 60, 75, 90, 105]
 repeats: 2
-success_mode: stop_and_hold
+success_mode: full_pipeline
 takeoff_height_m: 2.0
 post_roll_s: 8.0
 between_runs_s: 8.0
@@ -18,7 +18,8 @@ timeouts:
   angle_s: 15.0
   takeoff_s: 50.0
   stop_s: 145.0
-  full_pipeline_s: 240.0
+  full_pipeline_s: 1800.0
+  landing_s: 120.0
   process_stop_s: 12.0
   bag_stop_s: 35.0
 
@@ -64,6 +65,22 @@ processes:
     - name: tower_climb_controller
       command: [python3, "{workspace}/scripts/tower_profile_velocity_climb.py"]
 
+  blade_algorithms:
+    - name: blade_bbox_planner
+      command: [python3, "{workspace}/scripts/blade_bbox_inspection_planner.py"]
+    - name: blade_flight_point_generator
+      command: [python3, "{workspace}/scripts/blade_control_flight_point_generator.py"]
+    - name: blade_bbox_flight_controller
+      command: [python3, "{workspace}/scripts/blade_bbox_inspection_flight_controller.py"]
+    - name: blade_px4_controller
+      command:
+        - python3
+        - "{workspace}/scripts/blade_flight_point_px4_controller.py"
+        - _points_timeout:=3.0
+        - _offset_error_limit:=0.5
+        - _offset_error_confirmations:=20
+        - _offset_error_duration:=2.0
+
 readiness_topics:
   - /wtb/odom
   - /livox/lidar_filtered
@@ -80,6 +97,7 @@ record_topics:
   - /livox/lidar
   - /livox/lidar_filtered
   - /iris_0/mavros/state
+  - /iris_0/mavros/extended_state
   - /iris_0/mavros/local_position/pose
   - /iris_0/mavros/vision_odom/odom
   - /xtdrone/iris_0/auto_takeoff_offboard/status
@@ -113,6 +131,11 @@ record_topics:
   - /wtb/blade_inspection/geometry_converged
   - /wtb/blade_inspection/geometry_converged_identity
   - /wtb/blade_inspection/alignment_complete
+  - /wtb/blade_inspection/stage_complete
+  - /wtb/blade_inspection/state
+  - /wtb/blade_inspection/progress
+  - /blade_px4_controller/status
+  - /blade_px4_controller/fault
   - /wtb/blade_inspection/oriented_rotor_normal
   - /fermat_hub
   - /hub_center

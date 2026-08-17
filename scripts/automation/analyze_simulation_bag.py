@@ -15,6 +15,8 @@ import rosbag
 TOPICS = (
     "/joint_states",
     "/xtdrone/iris_0/auto_takeoff_offboard/status",
+    "/iris_0/mavros/state",
+    "/iris_0/mavros/extended_state",
     "/livox/lidar",
     "/livox/lidar_filtered",
     "/wtb/odom",
@@ -80,6 +82,8 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
     target_ids = []
     acknowledgement_ids = []
     joint_angles = []
+    mavros_states = []
+    landed_states = []
 
     with rosbag.Bag(path, "r") as bag:
         bag_start = float(bag.get_start_time())
@@ -115,6 +119,10 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
                 fsm_rows.append((stamp, str(message.data)))
             elif topic == "/xtdrone/iris_0/auto_takeoff_offboard/status":
                 takeoff_rows.append((stamp, str(message.data)))
+            elif topic == "/iris_0/mavros/state":
+                mavros_states.append((stamp, bool(message.armed), str(message.mode)))
+            elif topic == "/iris_0/mavros/extended_state":
+                landed_states.append((stamp, int(message.landed_state)))
             elif topic == "/wtb/blade_inspection/geometry_converged":
                 geometry_rows.append((stamp, bool(message.data)))
             elif topic == "/wtb/blade_inspection/alignment_complete":
@@ -205,6 +213,16 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
     for _, value in fsm_rows:
         if not fsm_states or fsm_states[-1] != value:
             fsm_states.append(value)
+    inspection_finished = "INSPECTION_FINISHED" in fsm_states
+    auto_land_times = [stamp for stamp, _, mode in mavros_states
+                       if mode == "AUTO.LAND"]
+    auto_land_seen = bool(auto_land_times)
+    auto_land_time = min(auto_land_times) if auto_land_times else None
+    landed = bool(auto_land_time is not None and any(
+        stamp >= auto_land_time and value == 1 for stamp, value in landed_states))
+    disarmed_after_land = bool(auto_land_time is not None and any(
+        stamp >= auto_land_time and not armed
+        for stamp, armed, _ in mavros_states))
 
     angle_error = None
     actual_angle = None
@@ -234,8 +252,10 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         classification = "FAIL_BRI"
     elif success_mode == "full_pipeline" and not matching_ack:
         classification = "FAIL_ACK"
-    elif success_mode == "full_pipeline" and not alignment_complete:
-        classification = "FAIL_ALIGNMENT"
+    elif success_mode == "full_pipeline" and not inspection_finished:
+        classification = "FAIL_INSPECTION_INCOMPLETE"
+    elif success_mode == "full_pipeline" and not (landed and disarmed_after_land):
+        classification = "FAIL_LANDING"
     else:
         classification = "PASS_FULL_PIPELINE" if success_mode == "full_pipeline" else "PASS_STOP"
 
@@ -266,6 +286,10 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         "geometry_converged": geometry_converged,
         "matching_ack": matching_ack,
         "alignment_complete": alignment_complete,
+        "inspection_finished": inspection_finished,
+        "auto_land_seen": auto_land_seen,
+        "landed": landed,
+        "disarmed_after_land": disarmed_after_land,
         "cloud_points_by_height": cloud_metrics,
         "final_front_state": final_status.get("state"),
         "final_front_reason": final_status.get("reason"),

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE_DIR="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
-SIMULATION_SCRIPT="${WORKSPACE_DIR}/仿真环境.sh"
+SIMULATION_SCRIPT="${SCRIPT_DIR}/../PX4启动/仿真环境.sh"
 
 if [[ ! -f "${SIMULATION_SCRIPT}" ]]; then
     echo "错误：找不到仿真环境脚本：${SIMULATION_SCRIPT}" >&2

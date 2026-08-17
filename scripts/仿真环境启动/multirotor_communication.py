@@ -1,6 +1,6 @@
 import rospy
 from mavros_msgs.msg import Altitude, PositionTarget, ParamValue, State
-from mavros_msgs.srv import CommandBool, CommandLong, SetMode, ParamSet
+from mavros_msgs.srv import CommandBool, CommandLong, SetMode, ParamPull, ParamSet
 from geometry_msgs.msg import PoseStamped, Pose, Twist
 from std_msgs.msg import Float32, String
 from pyquaternion import Quaternion
@@ -57,6 +57,11 @@ class Communication:
         self.auto_mode_timeout = max(2.0, rospy.get_param('~auto_mode_timeout', 8.0))
         self.auto_arm_timeout = max(1.0, rospy.get_param('~auto_arm_timeout', 5.0))
         self.auto_max_height = max(0.1, rospy.get_param('~auto_max_height', 100.0))
+        self.auto_configure_sitl_failsafes = rospy.get_param(
+            '~auto_configure_sitl_failsafes', True)
+        self.auto_param_service_timeout = max(
+            1.0, rospy.get_param('~auto_param_service_timeout', 12.0))
+        self.auto_failsafes_configured = False
         
         
         # MAVROS Connection Check
@@ -94,8 +99,8 @@ class Communication:
         self.commandService = rospy.ServiceProxy(self.vehicle_type+'_'+self.vehicle_id+"/mavros/cmd/command", CommandLong)
         self.flightModeService = rospy.ServiceProxy(self.vehicle_type+'_'+self.vehicle_id+"/mavros/set_mode", SetMode)
         self.set_param_srv = rospy.ServiceProxy(self.vehicle_type+'_'+self.vehicle_id+"/mavros/param/set", ParamSet)
-        rcl_except = ParamValue(4, 0.0)
-        self.set_param_srv("COM_RCL_EXCEPT", rcl_except)
+        self.pull_param_srv = rospy.ServiceProxy(
+            self.vehicle_type+'_'+self.vehicle_id+"/mavros/param/pull", ParamPull)
 
         print(self.vehicle_type+'_'+self.vehicle_id+": "+"communication initialized")
         self._publish_auto_status(self.AUTO_IDLE, 'ready')
@@ -141,6 +146,9 @@ class Communication:
         if self.current_state.armed:
             self._auto_fail('vehicle_already_armed')
             return
+        if not self._configure_sitl_failsafes():
+            self._auto_fail('sitl_failsafe_configuration_failed')
+            return
 
         self.auto_takeoff_height = requested_height
         self.auto_takeoff_start_z = self.current_position.z
@@ -174,6 +182,61 @@ class Communication:
         self.auto_height_stable_since = None
         self.auto_offboard_requests = 0
         self.auto_armed_observed = False
+
+    def _configure_sitl_failsafes(self):
+        """Configure and verify the PX4 settings required by unattended SITL.
+
+        MAVROS fills its parameter cache asynchronously.  The previous eager
+        parameter write happened before that cache was ready, so PX4 rejected
+        it and a no-RC/no-datalink failsafe caused an RTL during takeoff.
+        """
+        if not self.auto_configure_sitl_failsafes or self.auto_failsafes_configured:
+            return True
+
+        param_root = self.vehicle_type+'_'+self.vehicle_id+"/mavros/param"
+        try:
+            rospy.wait_for_service(param_root + '/pull',
+                                   timeout=self.auto_param_service_timeout)
+            rospy.wait_for_service(param_root + '/set',
+                                   timeout=self.auto_param_service_timeout)
+            pulled = self.pull_param_srv(force_pull=True)
+        except rospy.ROSException as error:
+            rospy.logerr('%s: PX4 parameter service unavailable: %s',
+                         self._vehicle_name(), error)
+            return False
+        except rospy.ServiceException as error:
+            rospy.logerr('%s: PX4 parameter pull failed: %s',
+                         self._vehicle_name(), error)
+            return False
+        if not pulled.success:
+            rospy.logerr('%s: PX4 parameter pull was rejected', self._vehicle_name())
+            return False
+
+        # This process is the Gazebo/PX4 automated-experiment bridge. RC is
+        # intentionally absent and no external GCS is required during takeoff.
+        settings = (
+            ('COM_RC_IN_MODE', 4),   # Disable stick input and RC-loss checks.
+            ('COM_RCL_EXCEPT', 7),   # Ignore RC loss in Mission, Hold, Offboard.
+            ('NAV_DLL_ACT', 0),      # Disable datalink-loss action in SITL.
+            ('COM_DL_LOSS_T', 300),  # Keep residual detection beyond one trial.
+        )
+        for name, value in settings:
+            try:
+                response = self.set_param_srv(
+                    name, ParamValue(integer=value, real=0.0))
+            except rospy.ServiceException as error:
+                rospy.logerr('%s: PX4 parameter %s write failed: %s',
+                             self._vehicle_name(), name, error)
+                return False
+            if not response.success:
+                rospy.logerr('%s: PX4 rejected %s=%d',
+                             self._vehicle_name(), name, value)
+                return False
+
+        self.auto_failsafes_configured = True
+        rospy.loginfo('%s: SITL failsafes configured after pulling %d PX4 parameters',
+                      self._vehicle_name(), pulled.param_received)
+        return True
 
     def _hold_current_pose(self):
         if self.current_position is None:

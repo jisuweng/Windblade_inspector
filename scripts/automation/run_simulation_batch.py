@@ -199,7 +199,8 @@ def write_summary(root, results):
         "candidate_count", "max_candidates_in_five", "stop_height_m",
         "max_height_m", "post_stop_median_abs_vz_mps",
         "five_second_overshoot_m", "geometry_converged", "matching_ack",
-        "alignment_complete", "error",
+        "alignment_complete", "inspection_finished", "auto_land_seen",
+        "landed", "disarmed_after_land", "error",
     )
     path = os.path.join(root, "summary.csv")
     with open(path, "w", encoding="utf-8", newline="") as stream:
@@ -230,7 +231,7 @@ class BatchRunner:
         print("实验矩阵: %s × %d" % (", ".join("%g°" % value for value in angles), repeats))
         print("仿真命令: %s" % render_command(
             expand_command(self.config["processes"]["simulation"])))
-        for group in ("after_master", "algorithms"):
+        for group in ("after_master", "algorithms", "blade_algorithms"):
             for spec in self.config["processes"].get(group, []):
                 print("进程 %-28s %s" % (
                     spec["name"], render_command(expand_command(spec["command"]))))
@@ -238,7 +239,7 @@ class BatchRunner:
 
     def validate_commands(self):
         commands = [expand_command(self.config["processes"]["simulation"])]
-        for group in ("after_master", "algorithms"):
+        for group in ("after_master", "algorithms", "blade_algorithms"):
             commands.extend(expand_command(spec["command"])
                             for spec in self.config["processes"].get(group, []))
         commands.extend((["rosbag"], ["rosnode"], ["rostopic"], ["rosparam"],
@@ -351,12 +352,45 @@ class BatchRunner:
             if stop_seen and self.config["success_mode"] == "full_pipeline":
                 ok, output = run_capture(
                     ["rostopic", "echo", "-n", "1",
-                     "/wtb/blade_inspection/alignment_complete"],
+                     "/wtb/climb/fsm_state"],
                     1.5, self.environment)
-                if ok is True and "data: True" in output:
+                if ok is True and "INSPECTION_ERROR" in output:
+                    _, fault = run_capture([
+                        "rostopic", "echo", "-n", "1",
+                        "/wtb/blade_inspection/fault"], 1.5, self.environment)
+                    raise TrialError(
+                        "FAIL_INSPECTION_ERROR",
+                        (fault.strip() if fault and fault != "timeout" else
+                         "inspection FSM entered INSPECTION_ERROR; see node logs"))
+                if ok is True and "INSPECTION_FINISHED" in output:
                     return
             time.sleep(0.25)
         raise TrialError("FAIL_OUTCOME_TIMEOUT", "experiment outcome timeout")
+
+    def _land_and_wait(self):
+        print("  三片叶片巡检完成，请求AUTO.LAND …")
+        ok, output = run_capture([
+            "rosservice", "call", "/iris_0/mavros/set_mode",
+            "base_mode: 0\ncustom_mode: 'AUTO.LAND'",
+        ], 8.0, self.environment)
+        if ok is not True or "mode_sent: True" not in output:
+            raise TrialError("FAIL_LAND_REQUEST", output)
+
+        deadline = time.monotonic() + float(self.timeouts["landing_s"])
+        while time.monotonic() < deadline:
+            self._check_processes()
+            landed_ok, landed = run_capture([
+                "rostopic", "echo", "-n", "1",
+                "/iris_0/mavros/extended_state"], 2.0, self.environment)
+            state_ok, state = run_capture([
+                "rostopic", "echo", "-n", "1",
+                "/iris_0/mavros/state"], 2.0, self.environment)
+            if (landed_ok is True and "landed_state: 1" in landed and
+                    state_ok is True and "armed: False" in state):
+                print("  飞行器已落地并解除武装")
+                return
+            time.sleep(0.5)
+        raise TrialError("FAIL_LANDING_TIMEOUT", "AUTO.LAND did not reach disarmed landed state")
 
     def _analyze(self, bag_path, angle, run_dir):
         result_path = os.path.join(run_dir, "result.json")
@@ -414,6 +448,8 @@ class BatchRunner:
 
             for spec in self.config["processes"].get("algorithms", []):
                 self._start(spec["name"], spec["command"], run_dir)
+            for spec in self.config["processes"].get("blade_algorithms", []):
+                self._start(spec["name"], spec["command"], run_dir)
             wait_for_topic("/wtb/climb/fsm_state", ready_timeout,
                            self.environment, self.active_processes)
             wait_for_topic("/xtdrone/iris_0/auto_takeoff_offboard/status",
@@ -434,6 +470,8 @@ class BatchRunner:
             self._wait_for_takeoff()
             print("  OFFBOARD已接管，等待实验结果 …")
             self._wait_for_outcome()
+            if self.config["success_mode"] == "full_pipeline":
+                self._land_and_wait()
             time.sleep(float(self.config["post_roll_s"]))
         except (TrialError, subprocess.TimeoutExpired, OSError) as error:
             if isinstance(error, TrialError):
@@ -475,6 +513,16 @@ class BatchRunner:
                 result["classification"] = orchestration_error["classification"]
         result["angle_deg"] = float(angle)
         result["repeat"] = int(repeat)
+        tower_result = {key: result[key] for key in (
+            "angle_deg", "actual_angle_deg", "angle_error_deg",
+            "tower_profile_ready", "stop_time_s", "confirmed_time_s",
+        ) if key in result}
+        tower_result["success"] = bool(
+            result.get("stop_time_s") is not None and
+            result.get("confirmed_time_s") is not None)
+        tower_result["classification"] = (
+            "PASS_TOWER_STOP" if tower_result["success"] else "FAIL_TOWER_STOP")
+        write_json(os.path.join(run_dir, "tower_result.json"), tower_result)
         write_json(os.path.join(run_dir, "result.json"), result)
         print("[%s] %s" % (label, result["classification"]))
         return result

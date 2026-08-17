@@ -17,11 +17,12 @@ import threading
 
 import numpy as np
 import rospy
-from geometry_msgs.msg import PointStamped, PoseStamped, Twist
+from geometry_msgs.msg import (PointStamped, PoseArray, PoseStamped, Twist,
+                               Vector3Stamped)
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2
 import sensor_msgs.point_cloud2 as pc2
-from std_msgs.msg import Bool, Header, String
+from std_msgs.msg import (Bool, Float32MultiArray, Header, Int32, String)
 
 
 def parse_args():
@@ -44,6 +45,14 @@ def parse_args():
                         help=("Top-level std_msgs/Header ACK echoing the complete "
                               "target identity after reach."))
     parser.add_argument("--fsm-status-topic", default="/wtb/climb/fsm_state")
+    parser.add_argument("--current-blade-topic",
+                        default="/wtb/blade_inspection/current_blade_id")
+    parser.add_argument("--stage-complete-topic",
+                        default="/wtb/blade_inspection/stage_complete")
+    parser.add_argument("--inspection-fault-topic",
+                        default="/wtb/blade_inspection/fault")
+    parser.add_argument("--inspection-blade-count", type=int, default=3,
+                        help="Number of blades to inspect (use 1 for the first flight test).")
     parser.add_argument("--ignore-stop-signal", action="store_true",
                         help="Keep climbing even when --stop-topic becomes true.")
     parser.add_argument("--vel-topic", default=None)
@@ -269,6 +278,32 @@ class TowerProfileVelocityClimb:
     HUB_ESTIMATION_HOLD = "HUB_ESTIMATION_HOLD"
     HUB_ALIGNMENT = "HUB_ALIGNMENT"
     HUB_DISTANCE_HOLD = "HUB_DISTANCE_HOLD"
+    BLADE_WAIT_READY = "BLADE_WAIT_READY"
+    BLADE_BBOX_BUILD = "BLADE_BBOX_BUILD"
+    BLADE_APPROACH = "BLADE_APPROACH"
+    BLADE_YELLOW = "BLADE_YELLOW"
+    BLADE_YELLOW_TO_RED = "BLADE_YELLOW_TO_RED"
+    BLADE_RED = "BLADE_RED"
+    BLADE_RED_TO_PURPLE = "BLADE_RED_TO_PURPLE"
+    BLADE_PURPLE = "BLADE_PURPLE"
+    BLADE_PURPLE_TO_BLUE = "BLADE_PURPLE_TO_BLUE"
+    BLADE_BLUE = "BLADE_BLUE"
+    BLADE_RETURN = "BLADE_RETURN"
+    INSPECTION_FINISHED = "INSPECTION_FINISHED"
+    INSPECTION_ERROR = "INSPECTION_ERROR"
+
+    INSPECTION_NEXT = {
+        BLADE_BBOX_BUILD: BLADE_APPROACH,
+        BLADE_APPROACH: BLADE_YELLOW,
+        BLADE_YELLOW: BLADE_YELLOW_TO_RED,
+        BLADE_YELLOW_TO_RED: BLADE_RED,
+        BLADE_RED: BLADE_RED_TO_PURPLE,
+        BLADE_RED_TO_PURPLE: BLADE_PURPLE,
+        BLADE_PURPLE: BLADE_PURPLE_TO_BLUE,
+        BLADE_PURPLE_TO_BLUE: BLADE_BLUE,
+        BLADE_BLUE: BLADE_RETURN,
+    }
+    BLADE_ACTIVE_STATES = frozenset(INSPECTION_NEXT) | {BLADE_RETURN}
 
     def __init__(self, args):
         self.args = args
@@ -290,6 +325,24 @@ class TowerProfileVelocityClimb:
         self.last_x_hold_velocity = 0.0
         self.stop_latched = False
         self.fsm_state = self.TOWER_CLIMB
+        self.fsm_state_entered = rospy.Time.now()
+        self.current_blade_id = 1
+        self.inspection_blade_count = max(1, min(3, int(args.inspection_blade_count)))
+        self.tower_motion_released = False
+        self.ever_acknowledged_target_id = None
+        self.alignment_complete = False
+        self.geometry_converged = False
+        self.rest_angles = None
+        self.blade_id_ready = False
+        self.hub_ready = False
+        self.normal_ready = False
+        self.directions_ready = False
+        self.bri_ready = False
+        self.px4_ready = False
+        self.inspection_cloud_header = None
+        self.inspection_cloud_time = rospy.Time(0)
+        self.pending_stage_complete = None
+        self.pending_fault = ""
         self.inspection_target_ready = False
         self.target_candidate = None
         self.target_candidate_id = None
@@ -323,7 +376,31 @@ class TowerProfileVelocityClimb:
             args.inspection_target_reached_topic, Header, queue_size=1)
         self.vel_pub = rospy.Publisher(self.vel_topic, Twist, queue_size=1)
         self.fsm_pub = rospy.Publisher(args.fsm_status_topic, String, queue_size=1, latch=True)
+        self.current_blade_pub = rospy.Publisher(
+            args.current_blade_topic, Int32, queue_size=1, latch=True)
+        rospy.Subscriber(args.stage_complete_topic, Header,
+                         self.stage_complete_cb, queue_size=10)
+        rospy.Subscriber(args.inspection_fault_topic, String,
+                         self.inspection_fault_cb, queue_size=10)
+        rospy.Subscriber("/wtb/blade_inspection/alignment_complete", Bool,
+                         self.alignment_complete_cb, queue_size=1)
+        rospy.Subscriber("/wtb/blade_inspection/geometry_converged", Bool,
+                         self.geometry_converged_cb, queue_size=1)
+        rospy.Subscriber("/rest_angle", Float32MultiArray,
+                         self.rest_angle_cb, queue_size=1)
+        rospy.Subscriber("/blade_id", String, self.blade_id_cb, queue_size=1)
+        rospy.Subscriber("/hub_center", PointStamped, self.hub_ready_cb, queue_size=1)
+        rospy.Subscriber("/wtb/blade_inspection/oriented_rotor_normal",
+                         Vector3Stamped, self.normal_ready_cb, queue_size=1)
+        rospy.Subscriber("/blade_direction", PoseArray,
+                         self.directions_ready_cb, queue_size=1)
+        rospy.Subscriber("/bri_points", PoseArray, self.bri_ready_cb, queue_size=1)
+        rospy.Subscriber("/wtb/cloud_without_tower", PointCloud2,
+                         self.inspection_cloud_cb, queue_size=1)
+        rospy.Subscriber("/wtb/blade_inspection/px4_ready", Bool,
+                         self.px4_ready_cb, queue_size=1)
         self.fsm_pub.publish(String(data=self.fsm_state))
+        self.current_blade_pub.publish(Int32(data=self.current_blade_id))
 
     @staticmethod
     def resolve_frame(frame_arg, vel_topic):
@@ -377,6 +454,93 @@ class TowerProfileVelocityClimb:
         with self._state_lock:
             self.cloud = msg
             self.cloud_time = rospy.Time.now()
+
+    @staticmethod
+    def _finite_xyz(values):
+        return bool(np.all(np.isfinite(np.asarray(values, dtype=np.float64))))
+
+    def alignment_complete_cb(self, msg):
+        with self._state_lock:
+            self.alignment_complete = bool(msg.data)
+
+    def geometry_converged_cb(self, msg):
+        with self._state_lock:
+            self.geometry_converged = bool(msg.data)
+
+    def rest_angle_cb(self, msg):
+        values = np.asarray(msg.data, dtype=np.float64)
+        with self._state_lock:
+            self.rest_angles = (values.copy() if values.shape == (3,) and
+                                np.all(np.isfinite(values)) else None)
+
+    def blade_id_cb(self, msg):
+        status = str(msg.data or "")
+        with self._state_lock:
+            self.blade_id_ready = status.startswith("REST_ANGLE_CONVERGED")
+
+    def hub_ready_cb(self, msg):
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        ready = bool(frame and self._finite_xyz(
+            (msg.point.x, msg.point.y, msg.point.z)))
+        with self._state_lock:
+            self.hub_ready = ready
+
+    def normal_ready_cb(self, msg):
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        values = np.asarray((msg.vector.x, msg.vector.y, msg.vector.z),
+                            dtype=np.float64)
+        with self._state_lock:
+            self.normal_ready = bool(
+                frame and np.all(np.isfinite(values)) and
+                float(np.linalg.norm(values)) > 1.0e-6)
+
+    def directions_ready_cb(self, msg):
+        valid = len(msg.poses) == 3 and bool(
+            str(msg.header.frame_id or "").lstrip("/"))
+        if valid:
+            for pose in msg.poses:
+                values = (pose.position.x, pose.position.y, pose.position.z)
+                if (not self._finite_xyz(values) or
+                        float(np.linalg.norm(values)) <= 1.0e-6):
+                    valid = False
+                    break
+        with self._state_lock:
+            self.directions_ready = valid
+
+    def bri_ready_cb(self, msg):
+        valid = len(msg.poses) == 3 and bool(
+            str(msg.header.frame_id or "").lstrip("/"))
+        if valid:
+            valid = all(self._finite_xyz(
+                (pose.position.x, pose.position.y, pose.position.z))
+                        for pose in msg.poses)
+        with self._state_lock:
+            self.bri_ready = valid
+
+    def inspection_cloud_cb(self, msg):
+        frame = str(msg.header.frame_id or "").lstrip("/")
+        if not frame:
+            return
+        with self._state_lock:
+            self.inspection_cloud_header = msg.header
+            self.inspection_cloud_time = rospy.Time.now()
+
+    def px4_ready_cb(self, msg):
+        with self._state_lock:
+            self.px4_ready = bool(msg.data)
+
+    def stage_complete_cb(self, msg):
+        """Cache a completion event; update_fsm validates it atomically."""
+        with self._state_lock:
+            self.pending_stage_complete = Header(
+                seq=msg.seq, stamp=msg.stamp, frame_id=msg.frame_id)
+
+    def inspection_fault_cb(self, msg):
+        text = str(msg.data or "").strip()
+        if not text:
+            return
+        with self._state_lock:
+            self.pending_fault = text
 
     def stop_cb(self, msg):
         with self._state_lock:
@@ -541,6 +705,7 @@ class TowerProfileVelocityClimb:
             acknowledgement.frame_id = target_frame
             self.inspection_reached_pub.publish(acknowledgement)
             self.last_acknowledged_target_id = target_id
+            self.ever_acknowledged_target_id = target_id
             self.last_ack_publish_time = rospy.Time.now()
             self.dashboard.event("Inspection target id=%d reached" % target_id)
             rospy.loginfo_throttle(
@@ -580,12 +745,83 @@ class TowerProfileVelocityClimb:
             return
         old_state = self.fsm_state
         self.fsm_state = new_state
+        self.fsm_state_entered = rospy.Time.now()
+        self.pending_stage_complete = None
         self.arrival_confirmations = 0
         self.distance_pid.reset()
         self.last_update = None
         self.fsm_pub.publish(String(data=new_state))
         self.dashboard.event("FSM: %s -> %s (%s)" % (old_state, new_state, reason))
         rospy.logwarn("Climb FSM: %s -> %s (%s)", old_state, new_state, reason)
+
+    def inspection_inputs_ready(self, now):
+        """All geometry required by the first blade must be present and fresh."""
+        cloud_age = (now - self.inspection_cloud_time).to_sec()
+        odom_frame = (str(self.odom.header.frame_id or "").lstrip("/")
+                      if self.odom is not None else "")
+        cloud_frame = (str(self.inspection_cloud_header.frame_id or "").lstrip("/")
+                       if self.inspection_cloud_header is not None else "")
+        return bool(
+            self.alignment_complete and self.geometry_converged and
+            self.rest_angles is not None and self.blade_id_ready and
+            self.hub_ready and self.normal_ready and self.directions_ready and
+            self.bri_ready and self.odometry_is_fresh(now) and
+            self.px4_ready and
+            0.0 <= cloud_age <= max(0.01, self.args.stale_timeout) and
+            odom_frame and cloud_frame and odom_frame == cloud_frame)
+
+    def release_tower_motion(self):
+        """Permanently relinquish the XTDrone velocity interface."""
+        if self.tower_motion_released:
+            return
+        if not self.args.dry_run and self.vel_pub is not None:
+            deadline = rospy.Time.now() + rospy.Duration(0.5)
+            zero = Twist()
+            while not rospy.is_shutdown() and rospy.Time.now() < deadline:
+                self.vel_pub.publish(zero)
+                rospy.sleep(1.0 / max(10.0, self.args.rate))
+            self.vel_pub.unregister()
+        self.vel_pub = None
+        self.tower_motion_released = True
+        self.distance_pid.reset()
+        self.last_update = None
+        self.dashboard.event("Tower motion publisher permanently released")
+        rospy.logwarn(
+            "Tower climb motion permanently released; %s has no tower publisher",
+            self.vel_topic)
+
+    def _consume_stage_completion(self, now):
+        event = self.pending_stage_complete
+        if event is None:
+            return
+        self.pending_stage_complete = None
+        event_state = str(event.frame_id or "").strip()
+        event_age = (now - event.stamp).to_sec()
+        if (int(event.seq) != self.current_blade_id or
+                event_state != self.fsm_state or
+                event.stamp < self.fsm_state_entered or
+                event_age < -0.1 or event_age > 2.0):
+            rospy.logwarn(
+                "Ignored stale/mismatched inspection completion: blade=%d state=%s "
+                "age=%.2f; expected blade=%d state=%s",
+                int(event.seq), event_state or "<empty>", event_age,
+                self.current_blade_id, self.fsm_state)
+            return
+        if self.fsm_state == self.BLADE_RETURN:
+            if self.current_blade_id < self.inspection_blade_count:
+                self.current_blade_id += 1
+                self.current_blade_pub.publish(
+                    Int32(data=self.current_blade_id))
+                self.transition(
+                    self.BLADE_BBOX_BUILD,
+                    "previous blade returned; build next blade bbox")
+            else:
+                self.transition(
+                    self.INSPECTION_FINISHED, "all requested blades completed")
+            return
+        next_state = self.INSPECTION_NEXT.get(self.fsm_state)
+        if next_state is not None:
+            self.transition(next_state, "validated stage completion")
 
     def target_errors(self):
         with self._state_lock:
@@ -606,8 +842,38 @@ class TowerProfileVelocityClimb:
 
     def update_fsm(self, now):
         with self._state_lock:
+            if (self.pending_fault and
+                    (self.fsm_state in self.BLADE_ACTIVE_STATES or
+                     self.fsm_state == self.BLADE_BBOX_BUILD)):
+                reason = self.pending_fault
+                self.pending_fault = ""
+                self.transition(self.INSPECTION_ERROR, reason)
+                return
+
+            if self.tower_motion_released:
+                if self.fsm_state == self.BLADE_WAIT_READY:
+                    if self.inspection_inputs_ready(now):
+                        self.transition(
+                            self.BLADE_BBOX_BUILD,
+                            "rest angle and inspection geometry ready")
+                elif (self.fsm_state in self.BLADE_ACTIVE_STATES or
+                      self.fsm_state == self.BLADE_BBOX_BUILD):
+                    self._consume_stage_completion(now)
+                return
+
             if self.fsm_state == self.TOWER_CLIMB and self.stop_latched:
                 self.transition(self.HUB_ESTIMATION_HOLD, "climb stop latched")
+
+            if (self.fsm_state in (
+                    self.HUB_ESTIMATION_HOLD, self.HUB_ALIGNMENT,
+                    self.HUB_DISTANCE_HOLD) and
+                    self.alignment_complete and
+                    self.ever_acknowledged_target_id is not None):
+                self.release_tower_motion()
+                self.transition(
+                    self.BLADE_WAIT_READY,
+                    "final Fermat target confirmed; tower control released")
+                return
 
             target_fresh = self.inspection_target_is_fresh(now)
             if self.fsm_state == self.HUB_ESTIMATION_HOLD:
@@ -707,7 +973,7 @@ class TowerProfileVelocityClimb:
             return
         start = rospy.Time.now()
         while not rospy.is_shutdown():
-            if self.vel_pub.get_num_connections() > 0:
+            if self.vel_pub is None or self.vel_pub.get_num_connections() > 0:
                 return
             if (rospy.Time.now() - start).to_sec() >= self.args.subscriber_timeout:
                 rospy.logwarn("No subscriber on %s; publishing anyway", self.vel_topic)
@@ -717,11 +983,13 @@ class TowerProfileVelocityClimb:
             self.rate.sleep()
 
     def publish(self, twist):
-        if not self.args.dry_run:
+        if (not self.args.dry_run and not self.tower_motion_released and
+                self.vel_pub is not None):
             self.vel_pub.publish(twist)
 
     def publish_zero_burst(self):
-        if self.args.dry_run or self.args.no_zero_on_exit:
+        if (self.args.dry_run or self.args.no_zero_on_exit or
+                self.tower_motion_released or self.vel_pub is None):
             return
         for _ in range(10):
             self.vel_pub.publish(Twist())
@@ -972,6 +1240,17 @@ class TowerProfileVelocityClimb:
                         self.odom.pose.pose.position.z >= self.args.target_height):
                     rospy.loginfo("Target height reached")
                     break
+                if self.tower_motion_released:
+                    # The tower node remains the sole mission FSM owner, but it
+                    # must never recreate or publish a velocity command after
+                    # the precise hub handoff.
+                    self.update_fsm(now)
+                    command = Twist()
+                    self.dashboard.render(
+                        now, self, command, None, None, None,
+                        "inspection_fsm_only", 0)
+                    self.rate.sleep()
+                    continue
                 if not self.odometry_is_fresh(now):
                     self.distance_pid.reset()
                     command = Twist()
