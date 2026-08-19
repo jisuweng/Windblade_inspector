@@ -119,6 +119,10 @@ def build_parser():
     parser.add_argument("--occlusion-consecutive-frames", type=int, default=5)
     parser.add_argument("--occlusion-guidance-lookahead", type=float, default=4.0,
                         help="How far above UAV to extend the frozen tower model.")
+    parser.add_argument("--stop-position-topic", default="/wtb/climb/stop_at_position",
+                        help="Latched Bool indicating that the UAV reached the stop position.")
+    parser.add_argument("--hub-position-topic", default="/wtb/front_geometry_stop/hub",
+                        help="Estimated hub point used as the upper guidance-ring limit.")
 
     parser.add_argument("--confirmed-inner-margin", type=float, default=0.30)
     parser.add_argument("--confirmed-outer-margin", type=float, default=0.25)
@@ -538,6 +542,9 @@ class AutomaticTowerProfileFilter:
         self.last_stamp = rospy.Time(0)
         self.state = "WAITING_ODOM"
         self.tower_frozen = False
+        self.stop_position_requested = False
+        self.stop_position_z = None
+        self.estimated_hub_z = None
         # Business generation for the learned tower model. This is carried in a
         # top-level Header because rospy overwrites seq on nested message headers.
         # A randomized nonzero start also distinguishes publisher restarts.
@@ -564,6 +571,10 @@ class AutomaticTowerProfileFilter:
             args.axis_reference_identity_topic, Header, queue_size=1, latch=True)
         self.odom_sub = rospy.Subscriber(args.odom_topic, Odometry, self.odom_cb, queue_size=5)
         self.cloud_sub = rospy.Subscriber(args.input_topic, PointCloud2, self.cloud_cb, queue_size=1)
+        self.stop_position_sub = rospy.Subscriber(
+            args.stop_position_topic, Bool, self.stop_position_cb, queue_size=1)
+        self.hub_position_sub = rospy.Subscriber(
+            args.hub_position_topic, PointStamped, self.hub_position_cb, queue_size=1)
 
         self._publish_axis_reference_invalid()
         self.publish_status("waiting for odometry")
@@ -601,6 +612,46 @@ class AutomaticTowerProfileFilter:
             publish_frame = self.model_frame or self.odom_frame
             self.publish_reference(stamp, publish_frame, self.latest_odom)
             self.publish_axis_reference(stamp, publish_frame)
+
+    def stop_position_cb(self, msg):
+        """Freeze the learned model at the externally confirmed stop position."""
+        if not msg.data:
+            return
+        with self.lock:
+            self.stop_position_requested = True
+            if self.latest_odom is not None and np.isfinite(self.latest_odom[2]):
+                self.stop_position_z = float(self.latest_odom[2])
+            if self.model is None:
+                return
+            self.tower_frozen = True
+            self.state = "TOWER_FROZEN"
+            self.extend_guidance_to_limit()
+        rospy.loginfo("Tower model frozen by stop-position topic")
+
+    def hub_position_cb(self, msg):
+        hub_z = float(msg.point.z)
+        if np.isfinite(hub_z):
+            with self.lock:
+                self.estimated_hub_z = hub_z
+
+    def extend_guidance_to_limit(self):
+        if self.model is None:
+            return
+        if self.stop_position_requested:
+            limit_z = (self.estimated_hub_z if self.estimated_hub_z is not None
+                       else self.stop_position_z)
+        else:
+            limit_z = (self.latest_odom[2] + self.args.occlusion_guidance_lookahead
+                       if self.latest_odom is not None else None)
+        if limit_z is not None and np.isfinite(limit_z):
+            self.model.extend_guidance(float(limit_z), self.args)
+            max_bin = int(math.floor(
+                (float(limit_z) - self.model.origin_z) / self.model.bin_size))
+            self.model.guidance_radii = {
+                bin_index: radius
+                for bin_index, radius in self.model.guidance_radii.items()
+                if bin_index <= max_bin
+            }
 
     def publish_status(self, detail):
         model_text = ""
@@ -1041,7 +1092,12 @@ class AutomaticTowerProfileFilter:
                         (len(points), self.bootstrap_frames, self.stable_count))
                     return
             else:
-                if self.update_tower_freeze_state(xyz, odom):
+                if self.stop_position_requested:
+                    self.tower_frozen = True
+                    self.state = "TOWER_FROZEN"
+                if self.tower_frozen:
+                    self.extend_guidance_to_limit()
+                elif self.update_tower_freeze_state(xyz, odom):
                     # The rotor/hub region has begun.  The learned tower must
                     # remain immutable for all subsequent frames.
                     self.model.extend_guidance(

@@ -1,8 +1,8 @@
 input:
   # Only point-cloud subscription used by wtb_mapping_node.
   # This topic is published by livox_to_pointcloud2 after FOV/range cropping.
-  cloud_topic: "/livox/lidar_filtered"
-  #cloud_topic: "/livox/lidar"
+  #cloud_topic: "/livox/lidar_filtered"
+  cloud_topic: "/livox/lidar"
   odom_topic: &local_odom "/wtb/odom"
   use_tf: false
   world_frame: "map"

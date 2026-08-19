@@ -75,11 +75,10 @@ processes:
     - name: blade_px4_controller
       command:
         - python3
-        - "{workspace}/scripts/blade_flight_point_px4_controller.py"
-        - _points_timeout:=3.0
-        - _offset_error_limit:=0.5
-        - _offset_error_confirmations:=20
-        - _offset_error_duration:=2.0
+        - "{workspace}/scripts/blade_flight_point_px4_velocity_controller.py"
+        - _max_speed:=0.8
+        - _position_kp:=0.6
+        - _arrival_radius:=0.15
 
 readiness_topics:
   - /wtb/odom

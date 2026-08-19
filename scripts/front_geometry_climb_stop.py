@@ -653,6 +653,8 @@ class FrontGeometryClimbStopNode:
             confirmation_hold_s=args.confirmation_hold_s)
 
         self.stop_pub = rospy.Publisher(args.stop_topic, Bool, queue_size=1, latch=True)
+        self.stop_position_pub = rospy.Publisher(
+            args.stop_position_topic, Bool, queue_size=1, latch=True)
         self.candidate_pub = rospy.Publisher(args.status_topic + "/candidate", Bool, queue_size=1)
         self.confirmed_pub = rospy.Publisher(args.status_topic + "/confirmed", Bool,
                                              queue_size=1, latch=True)
@@ -679,6 +681,7 @@ class FrontGeometryClimbStopNode:
         # This is intentionally published once: false cannot reset the climb
         # controller, but it makes the producer state inspectable before a true.
         self.stop_pub.publish(Bool(data=False))
+        self.stop_position_pub.publish(Bool(data=False))
         self.confirmed_pub.publish(Bool(data=False))
         self.coarse_ready_pub.publish(Bool(data=False))
         clear = Marker()
@@ -961,6 +964,7 @@ class FrontGeometryClimbStopNode:
             if triggered:
                 self._publish_confirmed_coarse_geometry(observation.stamp_s)
                 self.stop_pub.publish(Bool(data=True))
+                self.stop_position_pub.publish(Bool(data=True))
                 self.confirmed_pub.publish(Bool(data=True))
                 self._triggered = True
             self._publish_visualization(observation, position)
@@ -983,6 +987,8 @@ class FrontGeometryClimbStopNode:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stop-topic", default="/wtb/climb/stop")
+    parser.add_argument("--stop-position-topic", default="/wtb/climb/stop_at_position",
+                        help="Latched Bool consumed by the tower profile filter.")
     parser.add_argument("--stop-lead-m", type=float, default=1.0,
                         help="Stop only once UAV z reaches estimated hub z minus this margin.")
     args = parser.parse_args()

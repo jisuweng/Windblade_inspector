@@ -207,6 +207,24 @@ class TerminalStatusDashboard:
         connection_color = self.GOOD if odom_ok else self.WARN
         state_color = self.GOOD if controller.fsm_state in (
             controller.TOWER_CLIMB, controller.HUB_DISTANCE_HOLD) else self.WARN
+        blade_states = {
+            controller.BLADE_WAIT_READY,
+            controller.BLADE_BBOX_BUILD,
+            controller.BLADE_APPROACH,
+            controller.BLADE_YELLOW,
+            controller.BLADE_YELLOW_TO_RED,
+            controller.BLADE_RED,
+            controller.BLADE_RED_TO_PURPLE,
+            controller.BLADE_PURPLE,
+            controller.BLADE_PURPLE_TO_BLUE,
+            controller.BLADE_BLUE,
+            controller.BLADE_RETURN,
+        }
+        in_blade_mission = controller.fsm_state in blade_states
+        mission = (
+            "BLADE %d/%d" % (controller.current_blade_id,
+                              controller.inspection_blade_count)
+            if in_blade_mission else "TOWER")
 
         def row(content=""):
             # ANSI colour sequences are not printable terminal columns.
@@ -236,8 +254,9 @@ class TerminalStatusDashboard:
             row(self.LABEL + "POSITION  " + self.RESET + position),
             row(self.LABEL + "VELOCITY  " + self.RESET + velocity),
             separator(),
-            row("FSM STATE: " + state_color + controller.fsm_state + self.RESET +
-                "    SOURCE: " + self.GOOD + source_text + self.RESET),
+            row("MISSION: " + self.GOOD + mission + self.RESET +
+                "    STAGE: " + state_color + controller.fsm_state + self.RESET),
+            row("CONTROL: " + self.GOOD + source_text + self.RESET),
             row(self.LABEL + "SURFACE   " + self.RESET + surface),
             row("X HOLD: error=%+.3f m  velocity=%+.3f m/s" % (
                 controller.last_x_hold_error, controller.last_x_hold_velocity)),

@@ -118,6 +118,8 @@ SURFACE_BAND_FRACTION = 0.15
 SECTION_GATE_MULTIPLIER = 0.75
 SECTION_GATE_SPAN_EXPANSION_RATIO = 0.03
 MAX_SECTION_GATE_SPAN_EXPANSION_M = 1.00
+TIP_PROBE_DISTANCE_M = 0.80
+TIP_PROBE_CLOUD_TIMEOUT_S = 1.0
 # 后续观察面逐截面提取极值时允许超出真实叶片边界的最大噪声余量。
 # 该余量独立于10倍飞行盒，防止红/紫面把塔筒残点当成叶片表面。
 SECTION_CHORD_GATE_MARGIN_M = 0.35
@@ -898,6 +900,10 @@ class BladeSnakePathGenerator:
         self.axis_change_limit = math.radians(max(1.0, float(
             rospy.get_param("~axis_change_limit_deg",
                             AXIS_CHANGE_LIMIT_DEG))))
+        self.tip_probe_distance = max(0.1, float(rospy.get_param(
+            "~tip_probe_distance", TIP_PROBE_DISTANCE_M)))
+        self.tip_probe_cloud_timeout = max(0.2, float(rospy.get_param(
+            "~tip_probe_cloud_timeout", TIP_PROBE_CLOUD_TIMEOUT_S)))
         self.publish_rate = max(1.0, float(rospy.get_param(
             "~publish_rate", PUBLISH_RATE_HZ)))
 
@@ -925,6 +931,11 @@ class BladeSnakePathGenerator:
         self.visible_point_counts = {}
         self.active_point_indices = {}
         self.path_total_counts = {}
+        # Yellow末端探测只允许一个有界探测点；真实包围盒一旦继续增长，
+        # 立即清除探测状态并回到正常滚动路径。
+        self.tip_probe_base_s = None
+        self.tip_probe_index = None
+        self.tip_probe_completed = False
         # 圆弧转移段首次生成后锁定完整世界坐标路径。后续点云只负责
         # 累计叶片表面，不能让正在执行的圆弧重新采样、缩短或变形。
         self.transition_path_cache = {}
@@ -1014,6 +1025,9 @@ class BladeSnakePathGenerator:
         self.active_point_indices = {}
         self.path_total_counts = {}
         self.transition_path_cache = {}
+        self.tip_probe_base_s = None
+        self.tip_probe_index = None
+        self.tip_probe_completed = False
         self.last_path_signature = None
         # 三叶片顺序切换时，旧叶片累计云不得参与新叶片的任何截面计算。
         self.blade_points = np.empty((0, 3), dtype=np.float64)
@@ -1073,6 +1087,10 @@ class BladeSnakePathGenerator:
                 # 下一片叶片必须重新收到任务节点发布的实时无人机起点。
                 self.transition_start = None
             self.requested_path_id = requested
+            if requested != "yellow":
+                self.tip_probe_base_s = None
+                self.tip_probe_index = None
+                self.tip_probe_completed = False
             self.last_path_signature = None
             self.waiting_reason = (
                 "等待任务请求当前路径" if not requested
@@ -1892,6 +1910,79 @@ class BladeSnakePathGenerator:
             message.points.append(point)
         return message
 
+    def _append_tip_probe_locked(self, result, total_count, geometry,
+                                 local_cloud, active_index):
+        """在黄色有限前视末端追加一个受限探测点。
+
+        探测点沿叶片展向外推，但不改变BBOX长度。只有探测点执行完成、
+        且BBOX在探测期间没有继续增长，调用方才会把路径标记为完成。
+        """
+        if self.requested_path_id != "yellow" or bool(self.bbox.stable):
+            return False
+        if len(result.points) == 0 or active_index < total_count - 1:
+            return False
+        now = rospy.Time.now()
+        if (self.blade_points_stamp == rospy.Time(0) or
+                (now - self.blade_points_stamp).to_sec() >
+                self.tip_probe_cloud_timeout):
+            self.waiting_reason = "等待新鲜点云后进行叶尖探测"
+            return False
+
+        current_s = float(self.bbox.s_max)
+        if (self.tip_probe_base_s is not None and
+                current_s > self.tip_probe_base_s + 0.05):
+            rospy.loginfo("[SNAKE_PATH] BBOX继续增长，取消叶尖探测: %.2f->%.2fm",
+                          self.tip_probe_base_s, current_s)
+            self.tip_probe_base_s = None
+            self.tip_probe_index = None
+            self.tip_probe_completed = False
+            return False
+
+        if self.tip_probe_index is None:
+            # 如果探测截面仍能由真实点云生成，优先等待BBOX正常扩展，
+            # 不用合成点掩盖一个尚未完成的叶片截面。
+            probe_s = current_s + self.tip_probe_distance
+            local_probe_cloud = self._world_to_local(
+                self.blade_points, geometry)
+            if self._section_control_local(
+                    probe_s, "yellow", local_probe_cloud, geometry[4],
+                    strict=True) is not None:
+                self.waiting_reason = "探测截面仍有叶片点，等待BBOX继续增长"
+                return False
+            self.tip_probe_base_s = current_s
+            self.tip_probe_index = total_count
+            self.tip_probe_completed = False
+            rospy.logwarn(
+                "[SNAKE_PATH] 黄色末端无有效控制点，追加%.2fm有界探测点",
+                self.tip_probe_distance)
+
+        if self.tip_probe_index is None:
+            return False
+        e_long = normalize(np.asarray(geometry[1], dtype=np.float64))
+        if e_long is None:
+            return False
+        if len(result.points) <= self.tip_probe_index:
+            previous = result.points[-1]
+            flight = point_array(previous.flight_point) + \
+                self.tip_probe_distance * e_long
+            observation = point_array(previous.observation_point) + \
+                self.tip_probe_distance * e_long
+            # 叶尖探测仍需遵守与当前点云的最小安全间距，避免把
+            # “无新控制点”误判成可以穿过机舱/轮毂残留点。
+            flight = self._enforce_clearance(
+                flight, observation, "yellow", local_cloud)
+            probe = copy.deepcopy(previous)
+            probe.point_index = int(self.tip_probe_index)
+            probe.flight_point = ros_point(flight)
+            probe.observation_point = ros_point(observation)
+            probe.control_point = copy.deepcopy(probe.observation_point)
+            probe.progress_s = float(
+                previous.progress_s + self.tip_probe_distance)
+            result.points.append(probe)
+        if active_index >= self.tip_probe_index:
+            self.tip_probe_completed = True
+        return True
+
     def _build_paths_locked(self, geometry):
         """只构造状态机当前请求的一条路径，禁止提前规划后续三个面。"""
         if len(self.blade_points) < self.min_section_points:
@@ -1999,13 +2090,23 @@ class BladeSnakePathGenerator:
                 result.points[index] = copy.deepcopy(
                     previous_path.points[index])
         released_count = len(result.points)
-        result.finalized = bool(
-            released_count >= total_count and
-            (path_id != "yellow" or self.bbox.stable))
-        self.path_total_counts[path_id] = int(total_count)
+        self._append_tip_probe_locked(
+            result, total_count, geometry, local_cloud, active_index)
+        if (path_id == "yellow" and self.tip_probe_completed and
+                self.tip_probe_base_s is not None and
+                float(self.bbox.s_max) <= self.tip_probe_base_s + 0.05):
+            result.finalized = True
+            self.waiting_reason = "叶尖探测完成，冻结黄色末端"
+        else:
+            result.finalized = bool(
+                released_count >= total_count and
+                (path_id != "yellow" or self.bbox.stable))
+        released_count = len(result.points)
+        effective_total_count = max(int(total_count), len(result.points))
+        self.path_total_counts[path_id] = effective_total_count
         self.waiting_reason = (
             "ROLLING %s released=%d/%d ahead=%dpts finalized=%s" %
-            (path_id, released_count, total_count,
+            (path_id, released_count, effective_total_count,
              max(0, released_count - active_index - 1),
              result.finalized))
         return {path_id: result}
