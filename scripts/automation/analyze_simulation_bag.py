@@ -31,6 +31,8 @@ TOPICS = (
     "/wtb/blade_inspection/target_reached_id",
     "/wtb/blade_inspection/geometry_converged",
     "/wtb/blade_inspection/alignment_complete",
+    "/wtb/blade_inspection/fault",
+    "/wtb/blade_inspection/stage_complete",
 )
 
 
@@ -79,6 +81,8 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
     takeoff_rows = []
     geometry_rows = []
     alignment_rows = []
+    fault_rows = []
+    stage_complete_rows = []
     target_ids = []
     acknowledgement_ids = []
     joint_angles = []
@@ -127,6 +131,10 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
                 geometry_rows.append((stamp, bool(message.data)))
             elif topic == "/wtb/blade_inspection/alignment_complete":
                 alignment_rows.append((stamp, bool(message.data)))
+            elif topic == "/wtb/blade_inspection/fault":
+                fault_rows.append((stamp, str(message.data)))
+            elif topic == "/wtb/blade_inspection/stage_complete":
+                stage_complete_rows.append((stamp, int(message.seq)))
             elif topic == "/wtb/blade_inspection/target_identity":
                 target_ids.append((stamp, int(message.seq)))
             elif topic == "/wtb/blade_inspection/target_reached_id":
@@ -213,7 +221,16 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
     for _, value in fsm_rows:
         if not fsm_states or fsm_states[-1] != value:
             fsm_states.append(value)
+    final_fsm_state = fsm_states[-1] if fsm_states else None
+    # stage_complete.seq is the active blade number. Before the first completed
+    # stage, any BLADE_* state is necessarily inspecting Blade1.
+    final_blade_index = (stage_complete_rows[-1][1]
+                         if stage_complete_rows else
+                         (1 if final_fsm_state and
+                          final_fsm_state.startswith("BLADE_") else None))
     inspection_finished = "INSPECTION_FINISHED" in fsm_states
+    inspection_error = "INSPECTION_ERROR" in fsm_states
+    inspection_fault = fault_rows[-1][1] if fault_rows else None
     auto_land_times = [stamp for stamp, _, mode in mavros_states
                        if mode == "AUTO.LAND"]
     auto_land_seen = bool(auto_land_times)
@@ -234,7 +251,11 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         actual_angle = round(math.degrees(actual_rad), 3)
         angle_error = round(angular_error_degrees(actual_rad, target_rad), 3)
 
-    if takeoff_failed or (takeoff_rows and not takeoff_active):
+    # 本批次的唯一成功判据是总FSM实际出现INSPECTION_FINISHED；其余
+    # 指标只用于在没有完成状态时细分失败原因。
+    if success_mode == "inspection_only" and inspection_finished:
+        classification = "PASS_INSPECTION"
+    elif takeoff_failed or (takeoff_rows and not takeoff_active):
         classification = "FAIL_TAKEOFF"
     elif not raw_cloud:
         classification = "FAIL_NO_LIDAR"
@@ -248,16 +269,21 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         classification = "FAIL_CONFIRMATION"
     elif stop_time is None:
         classification = "FAIL_STOP_TIMEOUT"
-    elif success_mode == "full_pipeline" and not geometry_converged:
+    elif success_mode in ("inspection_only", "full_pipeline") and not geometry_converged:
         classification = "FAIL_BRI"
-    elif success_mode == "full_pipeline" and not matching_ack:
+    elif success_mode in ("inspection_only", "full_pipeline") and not matching_ack:
         classification = "FAIL_ACK"
-    elif success_mode == "full_pipeline" and not inspection_finished:
+    elif success_mode in ("inspection_only", "full_pipeline") and inspection_error:
+        classification = "FAIL_INSPECTION_FSM_ERROR"
+    elif success_mode in ("inspection_only", "full_pipeline") and not inspection_finished:
         classification = "FAIL_INSPECTION_INCOMPLETE"
     elif success_mode == "full_pipeline" and not (landed and disarmed_after_land):
         classification = "FAIL_LANDING"
     else:
-        classification = "PASS_FULL_PIPELINE" if success_mode == "full_pipeline" else "PASS_STOP"
+        classification = (
+            "PASS_FULL_PIPELINE" if success_mode == "full_pipeline" else
+            "PASS_INSPECTION" if success_mode == "inspection_only" else
+            "PASS_STOP")
 
     final_status = status_rows[-1][1] if status_rows else {}
     return {
@@ -283,10 +309,14 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         "post_stop_median_abs_vz_mps": hold_vz,
         "five_second_overshoot_m": overshoot,
         "fsm_states": fsm_states,
+        "final_fsm_state": final_fsm_state,
+        "final_blade_index": final_blade_index,
         "geometry_converged": geometry_converged,
         "matching_ack": matching_ack,
         "alignment_complete": alignment_complete,
         "inspection_finished": inspection_finished,
+        "inspection_error": inspection_error,
+        "inspection_fault": inspection_fault,
         "auto_land_seen": auto_land_seen,
         "landed": landed,
         "disarmed_after_land": disarmed_after_land,
@@ -307,7 +337,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bag")
     parser.add_argument("--angle", type=float, default=None)
-    parser.add_argument("--success-mode", choices=("stop_and_hold", "full_pipeline"),
+    parser.add_argument("--success-mode", choices=(
+        "stop_and_hold", "inspection_only", "full_pipeline"),
                         default="stop_and_hold")
     parser.add_argument("--output", default=None,
                         help="Optional JSON output path. Result is always printed.")

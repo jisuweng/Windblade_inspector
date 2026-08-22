@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+import re
 
 import yaml
 
@@ -21,12 +22,23 @@ WORKSPACE = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 DEFAULT_CONFIG = os.path.join(WORKSPACE, "config", "auto_simulation.yaml")
 ANGLE_SETTER = os.path.join(SCRIPT_DIR, "set_fan_angle.py")
 ANALYZER = os.path.join(SCRIPT_DIR, "analyze_simulation_bag.py")
+TAKEOFF_SCRIPT = os.path.join(
+    WORKSPACE, "shfiles", "wind", "0.一键起飞接管.sh")
 
 
 class TrialError(RuntimeError):
     def __init__(self, classification, message):
         super().__init__(message)
         self.classification = classification
+
+
+STARTUP_RETRY_CLASSIFICATIONS = frozenset((
+    "FAIL_READINESS_TIMEOUT",
+    "FAIL_PROCESS_EXIT",
+    "FAIL_STARTUP_TIMEOUT",
+    "FAIL_TAKEOFF",
+    "FAIL_TAKEOFF_REQUEST",
+))
 
 
 class ManagedProcess:
@@ -85,8 +97,12 @@ def load_config(path):
         raise ValueError("angles must be a non-empty list")
     if int(config.get("repeats", 0)) < 1:
         raise ValueError("repeats must be positive")
-    if config.get("success_mode") not in ("stop_and_hold", "full_pipeline"):
-        raise ValueError("success_mode must be stop_and_hold or full_pipeline")
+    if int(config.get("startup_retries", 1)) < 0:
+        raise ValueError("startup_retries must be non-negative")
+    if config.get("success_mode") not in (
+            "stop_and_hold", "inspection_only", "full_pipeline"):
+        raise ValueError(
+            "success_mode must be stop_and_hold, inspection_only or full_pipeline")
     if not config.get("record_topics"):
         raise ValueError("record_topics must not be empty")
     return config
@@ -157,6 +173,34 @@ def run_capture(command, timeout, environment, accepted=(0,)):
     return True, result.stdout.strip()
 
 
+def read_sim_time(environment, timeout=1.5):
+    """Return the current Gazebo /clock time in seconds, or None if unavailable."""
+    ok, output = run_capture(
+        ["rostopic", "echo", "-n", "1", "/clock"], timeout, environment)
+    if ok is not True:
+        return None
+    seconds = re.search(r"\\bsecs:\\s*(-?\\d+)", output)
+    nanoseconds = re.search(r"\\bnsecs:\\s*(\\d+)", output)
+    if not seconds:
+        return None
+    return float(seconds.group(1)) + float(
+        nanoseconds.group(1) if nanoseconds else 0) * 1e-9
+
+
+def archive_fsm_label(result):
+    """Create a stable filename component from the final recorded FSM state."""
+    state = str(result.get("final_fsm_state") or "UNKNOWN").strip().upper()
+    label = re.sub(r"[^A-Z0-9_-]+", "_", state).strip("_")
+    if label.startswith("BLADE_"):
+        try:
+            blade_index = int(result.get("final_blade_index"))
+        except (TypeError, ValueError):
+            blade_index = None
+        if blade_index and blade_index > 0:
+            return "BLADE%d_%s" % (blade_index, label)
+    return label or "UNKNOWN"
+
+
 def wait_command(command, timeout, environment, contains=None, processes=None):
     deadline = time.monotonic() + timeout
     last_output = ""
@@ -195,12 +239,14 @@ def write_json(path, value):
 
 def write_summary(root, results):
     fields = (
-        "angle_deg", "repeat", "classification", "success", "bag",
+        "angle_deg", "repeat", "attempt", "startup_attempts",
+        "startup_retry_count", "classification", "bag_classification", "success", "bag",
         "candidate_count", "max_candidates_in_five", "stop_height_m",
         "max_height_m", "post_stop_median_abs_vz_mps",
         "five_second_overshoot_m", "geometry_converged", "matching_ack",
-        "alignment_complete", "inspection_finished", "auto_land_seen",
-        "landed", "disarmed_after_land", "error",
+        "alignment_complete", "inspection_finished", "inspection_error",
+        "inspection_fault", "final_fsm_state", "final_blade_index", "auto_land_seen",
+        "landed", "disarmed_after_land", "startup_failure", "error",
     )
     path = os.path.join(root, "summary.csv")
     with open(path, "w", encoding="utf-8", newline="") as stream:
@@ -228,6 +274,8 @@ class BatchRunner:
         print("工作空间: %s" % WORKSPACE)
         print("输出目录: %s" % self.output_root)
         print("成功模式: %s" % self.config["success_mode"])
+        print("启动阶段失败重试: %d 次" %
+              int(self.config.get("startup_retries", 1)))
         print("实验矩阵: %s × %d" % (", ".join("%g°" % value for value in angles), repeats))
         print("仿真命令: %s" % render_command(
             expand_command(self.config["processes"]["simulation"])))
@@ -242,8 +290,9 @@ class BatchRunner:
         for group in ("after_master", "algorithms", "blade_algorithms"):
             commands.extend(expand_command(spec["command"])
                             for spec in self.config["processes"].get(group, []))
-        commands.extend((["rosbag"], ["rosnode"], ["rostopic"], ["rosparam"],
-                         [sys.executable, ANGLE_SETTER], [sys.executable, ANALYZER]))
+        commands.extend((["rosbag"], ["rosnode"], ["rostopic"],
+                         [sys.executable, ANGLE_SETTER], [sys.executable, ANALYZER],
+                         [TAKEOFF_SCRIPT]))
         missing = [command[0] for command in commands if not command_exists(command)]
         if missing:
             raise RuntimeError("missing executables: %s" % ", ".join(sorted(set(missing))))
@@ -253,7 +302,9 @@ class BatchRunner:
 
     def _start(self, name, command, run_dir):
         expanded = expand_command(command)
-        log_path = os.path.join(run_dir, "%s.log" % name)
+        log_dir = os.path.join(run_dir, "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "%s.log" % name)
         print("  启动 %-26s %s" % (name, render_command(expanded)))
         process = ManagedProcess(name, expanded, log_path, self.environment)
         self.active_processes.append(process)
@@ -285,7 +336,9 @@ class BatchRunner:
             "--angle", str(angle),
             "--timeout", str(self.timeouts["angle_s"]),
         ]
-        log_path = os.path.join(run_dir, "set_fan_angle.log")
+        log_dir = os.path.join(run_dir, "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "set_fan_angle.log")
         with open(log_path, "w", encoding="utf-8") as stream:
             result = subprocess.run(
                 command, cwd=WORKSPACE, env=self.environment,
@@ -296,25 +349,29 @@ class BatchRunner:
             raise TrialError("FAIL_ANGLE_SET", "angle setter exited %d" % result.returncode)
 
     def _start_recorder(self, run_dir):
-        bag_base = os.path.join(run_dir, "experiment")
+        bag_dir = os.path.join(run_dir, "bag")
+        log_dir = os.path.join(run_dir, "logs")
+        os.makedirs(bag_dir, exist_ok=True)
+        os.makedirs(log_dir, exist_ok=True)
+        bag_base = os.path.join(bag_dir, "experiment")
         command = [
             "rosbag", "record", "--lz4", "--buffsize=1024", "--min-space=2G",
             "-O", bag_base,
         ] + [str(topic) for topic in self.config["record_topics"]]
         self.recorder = ManagedProcess(
-            "rosbag", command, os.path.join(run_dir, "rosbag.log"), self.environment)
+            "rosbag", command, os.path.join(run_dir, "logs", "rosbag.log"),
+            self.environment)
         time.sleep(1.0)
         if self.recorder.poll() is not None:
             raise TrialError("FAIL_ROSBAG_START", "rosbag record exited early")
         return bag_base + ".bag"
 
     def _trigger_takeoff(self):
-        topic = "/xtdrone/iris_0/auto_takeoff_offboard"
-        command = [
-            "rostopic", "pub", "-1", topic, "std_msgs/Float32",
-            "{data: %.3f}" % float(self.config["takeoff_height_m"]),
-        ]
-        ok, output = run_capture(command, 8.0, self.environment)
+        command = [TAKEOFF_SCRIPT, "--run"]
+        environment = self.environment.copy()
+        environment["WINDBLADE_TAKEOFF_HEIGHT"] = str(
+            float(self.config["takeoff_height_m"]))
+        ok, output = run_capture(command, 8.0, environment)
         if ok is not True:
             raise TrialError("FAIL_TAKEOFF_REQUEST", output)
 
@@ -335,21 +392,69 @@ class BatchRunner:
             time.sleep(0.25)
         raise TrialError("FAIL_TAKEOFF", "takeoff timeout; last=%s" % last[-300:])
 
-    def _wait_for_outcome(self):
-        timeout_key = ("full_pipeline_s" if self.config["success_mode"] == "full_pipeline"
-                       else "stop_s")
-        deadline = time.monotonic() + float(self.timeouts[timeout_key])
+    def _wait_for_outcome(self, angle):
+        timeout_key = {
+            "full_pipeline": "full_pipeline_sim_s",
+            "inspection_only": "inspection_sim_s",
+        }.get(self.config["success_mode"], "stop_s")
+        sim_timeout = float(self.timeouts[timeout_key])
+        wall_timeout_key = {
+            "full_pipeline": "full_pipeline_wall_s",
+            "inspection_only": "inspection_wall_s",
+        }.get(self.config["success_mode"])
+        wall_timeout = (float(self.timeouts[wall_timeout_key])
+                        if wall_timeout_key else sim_timeout)
+        wall_deadline = time.monotonic() + wall_timeout
+        start_sim_time = read_sim_time(self.environment)
+        if start_sim_time is None:
+            raise TrialError("FAIL_SIM_CLOCK_UNAVAILABLE",
+                             "cannot read /clock before inspection wait")
         stop_seen = False
-        while time.monotonic() < deadline:
+        started = time.monotonic()
+        last_display = 0.0
+        display_is_tty = bool(sys.stdout.isatty())
+        while time.monotonic() < wall_deadline:
             self._check_processes()
             ok, output = run_capture(
                 ["rostopic", "echo", "-n", "1", "/wtb/climb/stop"],
                 1.5, self.environment)
             if ok is True and "data: True" in output:
                 stop_seen = True
+            now = time.monotonic()
+            if now - last_display >= 2.0:
+                current_sim_time = read_sim_time(self.environment)
+                sim_elapsed = (max(0.0, current_sim_time - start_sim_time)
+                               if current_sim_time is not None else None)
+                if sim_elapsed is not None and sim_elapsed >= sim_timeout:
+                    raise TrialError(
+                        "FAIL_INSPECTION_SIM_TIMEOUT",
+                        "inspection exceeded %.0fs simulated time" % sim_timeout)
+                fsm_ok, fsm_output = run_capture(
+                    ["rostopic", "echo", "-n", "1", "/wtb/climb/fsm_state"],
+                    1.5, self.environment)
+                stage = "UNKNOWN"
+                if fsm_ok is True:
+                    for line in fsm_output.splitlines():
+                        if "data:" in line:
+                            stage = line.split("data:", 1)[1].strip().strip('"')
+                            break
+                sim_text = ("%s/%s" % (
+                    time.strftime("%M:%S", time.gmtime(sim_elapsed)),
+                    time.strftime("%M:%S", time.gmtime(sim_timeout)))
+                    if sim_elapsed is not None else "不可用")
+                progress = "[批量] 角度=%g° 状态=%s 仿真=%s 实际=%s" % (
+                    float(angle), stage, sim_text,
+                    time.strftime("%M:%S", time.gmtime(max(0.0, now - started))))
+                if display_is_tty:
+                    sys.stdout.write("\r\033[2K" + progress)
+                    sys.stdout.flush()
+                else:
+                    print(progress)
+                last_display = now
             if stop_seen and self.config["success_mode"] == "stop_and_hold":
                 return
-            if stop_seen and self.config["success_mode"] == "full_pipeline":
+            if stop_seen and self.config["success_mode"] in (
+                    "inspection_only", "full_pipeline"):
                 ok, output = run_capture(
                     ["rostopic", "echo", "-n", "1",
                      "/wtb/climb/fsm_state"],
@@ -363,9 +468,15 @@ class BatchRunner:
                         (fault.strip() if fault and fault != "timeout" else
                          "inspection FSM entered INSPECTION_ERROR; see node logs"))
                 if ok is True and "INSPECTION_FINISHED" in output:
+                    if display_is_tty:
+                        sys.stdout.write("\n")
+                        sys.stdout.flush()
                     return
             time.sleep(0.25)
-        raise TrialError("FAIL_OUTCOME_TIMEOUT", "experiment outcome timeout")
+        raise TrialError(
+            "FAIL_INSPECTION_WALL_TIMEOUT",
+            "inspection exceeded %.0fs real elapsed time before %.0fs simulated time" %
+            (wall_timeout, sim_timeout))
 
     def _land_and_wait(self):
         print("  三片叶片巡检完成，请求AUTO.LAND …")
@@ -409,16 +520,21 @@ class BatchRunner:
         with open(result_path, "r", encoding="utf-8") as stream:
             return json.load(stream)
 
-    def run_trial(self, angle, repeat):
-        label = "angle_%03d_run_%02d" % (round(float(angle)), repeat)
+    def _run_trial_once(self, angle, repeat, attempt=1):
+        base_label = "angle_%03d_run_%02d" % (round(float(angle)), repeat)
+        label = base_label if attempt == 1 else "%s_retry_%02d" % (
+            base_label, attempt - 1)
         run_dir = os.path.join(self.output_root, label)
         os.makedirs(run_dir, exist_ok=False)
         print("\n[%s] 开始" % label)
         bag_path = os.path.join(run_dir, "experiment.bag")
         orchestration_error = None
+        startup_phase = True
+        startup_stage = "simulation"
         try:
             simulation = self._start(
                 "simulation", self.config["processes"]["simulation"], run_dir)
+            startup_stage = "ros_master"
             wait_for_master(float(self.timeouts["ros_master_s"]), self.environment,
                             [simulation])
 
@@ -427,49 +543,65 @@ class BatchRunner:
             # exits when started before FCU connection, and the truth bridge
             # cannot resolve iris_0 before Gazebo finishes spawning it.
             simulation_ready_timeout = float(self.timeouts["ros_master_s"])
+            startup_stage = "gazebo_clock"
             print("  等待Gazebo时钟")
             wait_for_topic("/clock", simulation_ready_timeout,
                            self.environment, [simulation])
+            startup_stage = "gazebo_model"
             print("  等待iris_0模型生成")
             wait_for_topic("/gazebo/model_states", simulation_ready_timeout,
                            self.environment, [simulation], contains="iris_0")
+            startup_stage = "mavros_fcu"
             print("  等待MAVROS连接FCU")
             wait_for_topic("/iris_0/mavros/state", simulation_ready_timeout,
                            self.environment, [simulation], contains="connected: True")
 
+            startup_stage = "set_fan_angle"
+            print("  设置并锁定风机角度 %.1f°" % angle)
+            self._set_angle(angle, run_dir)
+
             for spec in self.config["processes"].get("after_master", []):
+                startup_stage = "after_master:%s" % spec["name"]
                 self._start(spec["name"], spec["command"], run_dir)
 
             ready_timeout = float(self.timeouts["topic_ready_s"])
             for topic in self.config.get("readiness_topics", []):
+                startup_stage = "topic:%s" % topic
                 print("  等待话题 %s" % topic)
                 wait_for_topic(topic, ready_timeout, self.environment,
                                self.active_processes)
 
             for spec in self.config["processes"].get("algorithms", []):
+                startup_stage = "algorithm:%s" % spec["name"]
                 self._start(spec["name"], spec["command"], run_dir)
             for spec in self.config["processes"].get("blade_algorithms", []):
+                startup_stage = "blade_algorithm:%s" % spec["name"]
                 self._start(spec["name"], spec["command"], run_dir)
+            startup_stage = "topic:/wtb/climb/fsm_state"
             wait_for_topic("/wtb/climb/fsm_state", ready_timeout,
                            self.environment, self.active_processes)
+            startup_stage = "topic:/xtdrone/iris_0/auto_takeoff_offboard/status"
             wait_for_topic("/xtdrone/iris_0/auto_takeoff_offboard/status",
                            ready_timeout, self.environment, self.active_processes)
+            startup_stage = "topic:/blade_px4_controller/status"
+            print("  确认叶片控制器已注册")
+            wait_for_topic("/blade_px4_controller/status", ready_timeout,
+                           self.environment, self.active_processes)
+            startup_stage = "topic:/wtb/blade_inspection/px4_ready"
+            wait_for_topic("/wtb/blade_inspection/px4_ready", ready_timeout,
+                           self.environment, self.active_processes)
 
-            print("  设置并锁定风机角度 %.1f°" % angle)
-            self._set_angle(angle, run_dir)
-
-            ok, output = run_capture(
-                ["rosparam", "dump", os.path.join(run_dir, "rosparams.yaml")],
-                15.0, self.environment)
-            if ok is not True:
-                raise TrialError("FAIL_ROSPARAM_DUMP", output)
-
+            startup_stage = "rosbag_start"
             bag_path = self._start_recorder(run_dir)
             print("  请求自动起飞 %.1f m" % float(self.config["takeoff_height_m"]))
+            startup_stage = "takeoff_request"
             self._trigger_takeoff()
+            startup_stage = "takeoff_wait"
             self._wait_for_takeoff()
+            startup_phase = False
+            startup_stage = "inspection_wait"
             print("  OFFBOARD已接管，等待实验结果 …")
-            self._wait_for_outcome()
+            self._wait_for_outcome(angle)
             if self.config["success_mode"] == "full_pipeline":
                 self._land_and_wait()
             time.sleep(float(self.config["post_roll_s"]))
@@ -481,10 +613,27 @@ class BatchRunner:
                 }
             else:
                 orchestration_error = {
-                    "classification": "FAIL_ORCHESTRATION",
+                    "classification": (
+                        "FAIL_STARTUP_TIMEOUT" if
+                        isinstance(error, subprocess.TimeoutExpired) and startup_phase
+                        else "FAIL_ORCHESTRATION"),
                     "message": "%s: %s" % (type(error).__name__, error),
                 }
+            orchestration_error["phase"] = "startup" if startup_phase else "mission"
+            orchestration_error["stage"] = startup_stage
+            orchestration_error["startup_failure"] = bool(
+                startup_phase and
+                orchestration_error["classification"] in STARTUP_RETRY_CLASSIFICATIONS)
             print("  本轮异常: %s" % orchestration_error["message"])
+            if orchestration_error["startup_failure"]:
+                write_json(os.path.join(run_dir, "startup_failure.json"), {
+                    "angle_deg": float(angle),
+                    "repeat": int(repeat),
+                    "attempt": int(attempt),
+                    "classification": orchestration_error["classification"],
+                    "stage": startup_stage,
+                    "message": orchestration_error["message"],
+                })
         finally:
             self._cleanup()
 
@@ -506,13 +655,35 @@ class BatchRunner:
                 "error": (orchestration_error or {}).get("message", "bag file missing"),
                 "bag": bag_path,
             }
+        archive_dir = self.config.get("bag_output_dir")
+        if archive_dir and os.path.isfile(bag_path):
+            archive_dir = os.path.abspath(os.path.expanduser(
+                str(archive_dir).replace("{workspace}", WORKSPACE)))
+            os.makedirs(archive_dir, exist_ok=True)
+            suffix = ("成功" if bool(result.get("success")) else
+                      "失败_%s" % archive_fsm_label(result))
+            archive_name = "%g度_%s.bag" % (float(angle), suffix)
+            archive_path = os.path.join(archive_dir, archive_name)
+            if os.path.exists(archive_path):
+                os.remove(archive_path)
+            shutil.move(bag_path, archive_path)
+            result["bag"] = archive_path
+            print("  归档bag: %s" % archive_path)
         if orchestration_error:
             result["orchestration"] = orchestration_error
-            if result.get("success"):
-                result["success"] = False
-                result["classification"] = orchestration_error["classification"]
+            # The runner observes terminal causes that cannot always be inferred
+            # from a bag cut at cleanup time (for example simulated-time timeout).
+            # Preserve the offline diagnosis, but use the observed terminal cause
+            # for the summary and bag file name.
+            result["bag_classification"] = result.get("classification")
+            result["classification"] = orchestration_error["classification"]
+            result["success"] = False
+            result["error"] = orchestration_error["message"]
         result["angle_deg"] = float(angle)
         result["repeat"] = int(repeat)
+        result["attempt"] = int(attempt)
+        result["startup_failure"] = bool(
+            (orchestration_error or {}).get("startup_failure", False))
         tower_result = {key: result[key] for key in (
             "angle_deg", "actual_angle_deg", "angle_error_deg",
             "tower_profile_ready", "stop_time_s", "confirmed_time_s",
@@ -526,6 +697,45 @@ class BatchRunner:
         write_json(os.path.join(run_dir, "result.json"), result)
         print("[%s] %s" % (label, result["classification"]))
         return result
+
+    def run_trial(self, angle, repeat):
+        """Run one angle, retrying only startup readiness failures."""
+        retry_limit = int(self.config.get("startup_retries", 1))
+        attempts = []
+        for attempt in range(1, retry_limit + 2):
+            result = self._run_trial_once(angle, repeat, attempt)
+            attempts.append(result)
+            if not result.get("startup_failure") or attempt > retry_limit:
+                break
+            print(
+                "  启动阶段失败，原因已记录；清理后对 %.1f° 重试（第 %d/%d 次） …" %
+                (float(angle), attempt, retry_limit))
+            time.sleep(float(self.config.get("startup_retry_delay_s", 5.0)))
+
+        final = attempts[-1]
+        final["startup_attempts"] = len(attempts)
+        final["startup_retry_count"] = max(0, len(attempts) - 1)
+        if len(attempts) > 1:
+            retry_path = os.path.join(
+                self.output_root,
+                "angle_%03d_run_%02d_startup_retries.json" %
+                (round(float(angle)), repeat))
+            write_json(retry_path, {
+                "angle_deg": float(angle),
+                "repeat": int(repeat),
+                "attempts": [
+                    {
+                        "attempt": int(item.get("attempt", index + 1)),
+                        "classification": item.get("classification"),
+                        "success": bool(item.get("success")),
+                        "startup_failure": bool(item.get("startup_failure")),
+                        "error": item.get("error"),
+                        "bag": item.get("bag"),
+                    }
+                    for index, item in enumerate(attempts)
+                ],
+            })
+        return final
 
     def run(self, angles, repeats):
         os.makedirs(self.output_root, exist_ok=False)
@@ -589,6 +799,11 @@ def main():
         "%s_%s" % (config["experiment_name"], timestamp)))
     environment = prepare_environment(config)
     runner = BatchRunner(config, output_root, environment, dry_run=args.dry_run)
+    def stop_on_parent_signal(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop_on_parent_signal)
+    signal.signal(signal.SIGHUP, stop_on_parent_signal)
     runner.validate_commands()
     if args.check_config:
         runner.print_plan(angles, repeats)

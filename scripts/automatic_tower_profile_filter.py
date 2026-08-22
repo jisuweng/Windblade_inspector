@@ -8,10 +8,9 @@ profile.  It keeps learning while the tower remains continuous.  When the
 cloud becomes layered, jumps away from the learned shape, and is persistently
 contaminated by nearby structure, it freezes the last reliable tower model.
 
-The node intentionally removes a thin shell around the learned surface rather
-than the whole cylinder interior.  This preserves a stopped, downward blade
-whose horizontal distance from the tower axis can be close to the tower base
-radius.
+The default mode removes the fitted tower solid, including returns inside the
+surface and from the rear side.  Shell-only filtering remains available via
+``--remove-shell-only`` when overlapping blade returns must be preserved.
 """
 
 import argparse
@@ -129,12 +128,10 @@ def build_parser():
     parser.add_argument("--predicted-inner-margin", type=float, default=0.18)
     parser.add_argument("--predicted-outer-margin", type=float, default=0.15)
     parser.add_argument("--remove-solid-tower", dest="remove_solid_tower", action="store_true",
-                        default=False,
-                        help=("Delete every point inside the fitted tower area. Disabled by "
-                              "default because it also deletes a blade overlapping the tower."))
+                        default=True,
+                        help="Delete every point inside the fitted tower area (default).")
     parser.add_argument("--remove-shell-only", dest="remove_solid_tower", action="store_false",
-                        help=("Remove only the fitted tower surface shell and preserve interior "
-                              "returns such as a stopped blade (default)."))
+                        help="Remove only the fitted tower surface shell and preserve interior returns.")
     parser.add_argument("--max-predicted-bins", type=int, default=4)
     parser.add_argument("--publish-removed", dest="publish_removed", action="store_true",
                         default=True)

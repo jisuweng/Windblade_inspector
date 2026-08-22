@@ -49,7 +49,7 @@ class BladeVelocityController:
         # Reuse the existing tower-FSM handshake; only the motion backend is
         # different, so the coordinator must not need a second ready topic.
         self.ready_topic = rospy.get_param("~ready_topic", "/wtb/blade_inspection/px4_ready")
-        self.status_topic = rospy.get_param("~status_topic", "/blade_px4_velocity_controller/status")
+        self.status_topic = rospy.get_param("~status_topic", "/blade_px4_controller/status")
         self.kp = max(0.05, float(rospy.get_param("~position_kp", 0.6)))
         self.max_speed = max(0.1, float(rospy.get_param("~max_speed", 0.8)))
         self.arrival_radius = max(0.05, float(rospy.get_param("~arrival_radius", 0.35)))
@@ -85,6 +85,10 @@ class BladeVelocityController:
         rospy.Timer(rospy.Duration(0.05), self.tick)
         rospy.on_shutdown(self.stop)
         self.ready_pub.publish(Bool(data=False))
+        self.status_pub.publish(String(data="WAITING for vehicle inputs"))
+        rospy.loginfo(
+            "[PX4_BLADE_VEL] started points=%s cmd=%s status=%s",
+            self.points_topic, self.cmd_topic, self.status_topic)
 
     def points_cb(self, message):
         flight = next((m for m in message.markers if m.ns == FLIGHT_NAMESPACE and m.points), None)
@@ -148,6 +152,12 @@ class BladeVelocityController:
             if not target_ready:
                 self.stop_locked()
                 self.status_pub.publish(String(data="SAFE_STOP waiting input"))
+                rospy.logwarn_throttle(
+                    2.0,
+                    "[PX4_BLADE_VEL] SAFE_STOP state=%s vehicle_ready=%s "
+                    "target=%s frame=%s",
+                    self.fsm, vehicle_ready, self.target is not None,
+                    self.wtb_frame or "<empty>")
                 return
             # The planner and its arrival gate both operate in the WTB map
             # frame. ENU velocity vectors are translation invariant, so use
@@ -168,6 +178,9 @@ class BladeVelocityController:
                     self.arrived_since = rospy.Time.now()
                 self.status_pub.publish(String(data="ARRIVED %.2fm yaw=%.1fdeg" %
                                                 (distance, math.degrees(yaw_error))))
+                rospy.loginfo_throttle(
+                    2.0, "[PX4_BLADE_VEL] ARRIVED distance=%.2fm yaw=%.1fdeg",
+                    distance, math.degrees(yaw_error))
                 return
             self.arrived_since = None
             velocity = self.kp * error
@@ -181,6 +194,11 @@ class BladeVelocityController:
             self.status_pub.publish(String(
                 data="ACTIVE distance=%.2f speed=%.2f yaw=%.1fdeg" %
                 (distance, float(np.linalg.norm(velocity)), math.degrees(yaw_error))))
+            rospy.loginfo_throttle(
+                2.0, "[PX4_BLADE_VEL] ACTIVE distance=%.2fm speed=%.2fm/s "
+                "yaw=%.1fdeg",
+                distance, float(np.linalg.norm(velocity)),
+                math.degrees(yaw_error))
 
 
 if __name__ == "__main__":
