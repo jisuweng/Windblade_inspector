@@ -10,7 +10,6 @@ success_mode: inspection_only
 takeoff_height_m: 2.0
 post_roll_s: 3.0
 between_runs_s: 10.0
-bag_output_dir: "{workspace}/bags/风机巡检全流程"
 
 px4_environment:
   source_root: "~/PX4_Firmware"

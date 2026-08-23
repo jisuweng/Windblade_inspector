@@ -179,8 +179,8 @@ def read_sim_time(environment, timeout=1.5):
         ["rostopic", "echo", "-n", "1", "/clock"], timeout, environment)
     if ok is not True:
         return None
-    seconds = re.search(r"\\bsecs:\\s*(-?\\d+)", output)
-    nanoseconds = re.search(r"\\bnsecs:\\s*(\\d+)", output)
+    seconds = re.search(r"\bsecs:\s*(-?\d+)", output)
+    nanoseconds = re.search(r"\bnsecs:\s*(\d+)", output)
     if not seconds:
         return None
     return float(seconds.group(1)) + float(
@@ -265,6 +265,9 @@ class BatchRunner:
         self.dry_run = dry_run
         self.active_processes = []
         self.recorder = None
+        self.current_label = None
+        self.current_log_dir = None
+        self.current_result_dir = None
 
     @property
     def timeouts(self):
@@ -302,7 +305,7 @@ class BatchRunner:
 
     def _start(self, name, command, run_dir):
         expanded = expand_command(command)
-        log_dir = os.path.join(run_dir, "logs")
+        log_dir = self.current_log_dir or os.path.join(run_dir, "logs")
         os.makedirs(log_dir, exist_ok=True)
         log_path = os.path.join(log_dir, "%s.log" % name)
         print("  启动 %-26s %s" % (name, render_command(expanded)))
@@ -336,7 +339,7 @@ class BatchRunner:
             "--angle", str(angle),
             "--timeout", str(self.timeouts["angle_s"]),
         ]
-        log_dir = os.path.join(run_dir, "logs")
+        log_dir = self.current_log_dir or os.path.join(run_dir, "logs")
         os.makedirs(log_dir, exist_ok=True)
         log_path = os.path.join(log_dir, "set_fan_angle.log")
         with open(log_path, "w", encoding="utf-8") as stream:
@@ -349,11 +352,11 @@ class BatchRunner:
             raise TrialError("FAIL_ANGLE_SET", "angle setter exited %d" % result.returncode)
 
     def _start_recorder(self, run_dir):
-        bag_dir = os.path.join(run_dir, "bag")
-        log_dir = os.path.join(run_dir, "logs")
+        bag_dir = os.path.join(run_dir, "bags")
+        log_dir = self.current_log_dir or os.path.join(run_dir, "logs")
         os.makedirs(bag_dir, exist_ok=True)
         os.makedirs(log_dir, exist_ok=True)
-        bag_base = os.path.join(bag_dir, "experiment")
+        bag_base = os.path.join(bag_dir, self.current_label or "experiment")
         command = [
             "rosbag", "record", "--lz4", "--buffsize=1024", "--min-space=2G",
             "-O", bag_base,
@@ -504,7 +507,9 @@ class BatchRunner:
         raise TrialError("FAIL_LANDING_TIMEOUT", "AUTO.LAND did not reach disarmed landed state")
 
     def _analyze(self, bag_path, angle, run_dir):
-        result_path = os.path.join(run_dir, "result.json")
+        result_dir = self.current_result_dir or os.path.join(run_dir, "results")
+        os.makedirs(result_dir, exist_ok=True)
+        result_path = os.path.join(result_dir, "result.json")
         command = [
             sys.executable, ANALYZER, bag_path,
             "--angle", str(angle),
@@ -524,10 +529,15 @@ class BatchRunner:
         base_label = "angle_%03d_run_%02d" % (round(float(angle)), repeat)
         label = base_label if attempt == 1 else "%s_retry_%02d" % (
             base_label, attempt - 1)
-        run_dir = os.path.join(self.output_root, label)
-        os.makedirs(run_dir, exist_ok=False)
+        run_dir = self.output_root
+        self.current_label = label
+        self.current_log_dir = os.path.join(self.output_root, "logs", label)
+        self.current_result_dir = os.path.join(self.output_root, "results", label)
+        os.makedirs(self.current_log_dir, exist_ok=False)
+        os.makedirs(self.current_result_dir, exist_ok=False)
+        os.makedirs(os.path.join(self.output_root, "bags"), exist_ok=True)
         print("\n[%s] 开始" % label)
-        bag_path = os.path.join(run_dir, "experiment.bag")
+        bag_path = os.path.join(self.output_root, "bags", "%s.bag" % label)
         orchestration_error = None
         startup_phase = True
         startup_stage = "simulation"
@@ -626,7 +636,7 @@ class BatchRunner:
                 orchestration_error["classification"] in STARTUP_RETRY_CLASSIFICATIONS)
             print("  本轮异常: %s" % orchestration_error["message"])
             if orchestration_error["startup_failure"]:
-                write_json(os.path.join(run_dir, "startup_failure.json"), {
+                write_json(os.path.join(self.current_result_dir, "startup_failure.json"), {
                     "angle_deg": float(angle),
                     "repeat": int(repeat),
                     "attempt": int(attempt),
@@ -655,20 +665,6 @@ class BatchRunner:
                 "error": (orchestration_error or {}).get("message", "bag file missing"),
                 "bag": bag_path,
             }
-        archive_dir = self.config.get("bag_output_dir")
-        if archive_dir and os.path.isfile(bag_path):
-            archive_dir = os.path.abspath(os.path.expanduser(
-                str(archive_dir).replace("{workspace}", WORKSPACE)))
-            os.makedirs(archive_dir, exist_ok=True)
-            suffix = ("成功" if bool(result.get("success")) else
-                      "失败_%s" % archive_fsm_label(result))
-            archive_name = "%g度_%s.bag" % (float(angle), suffix)
-            archive_path = os.path.join(archive_dir, archive_name)
-            if os.path.exists(archive_path):
-                os.remove(archive_path)
-            shutil.move(bag_path, archive_path)
-            result["bag"] = archive_path
-            print("  归档bag: %s" % archive_path)
         if orchestration_error:
             result["orchestration"] = orchestration_error
             # The runner observes terminal causes that cannot always be inferred
@@ -693,8 +689,8 @@ class BatchRunner:
             result.get("confirmed_time_s") is not None)
         tower_result["classification"] = (
             "PASS_TOWER_STOP" if tower_result["success"] else "FAIL_TOWER_STOP")
-        write_json(os.path.join(run_dir, "tower_result.json"), tower_result)
-        write_json(os.path.join(run_dir, "result.json"), result)
+        write_json(os.path.join(self.current_result_dir, "tower_result.json"), tower_result)
+        write_json(os.path.join(self.current_result_dir, "result.json"), result)
         print("[%s] %s" % (label, result["classification"]))
         return result
 
@@ -716,11 +712,10 @@ class BatchRunner:
         final["startup_attempts"] = len(attempts)
         final["startup_retry_count"] = max(0, len(attempts) - 1)
         if len(attempts) > 1:
-            retry_path = os.path.join(
-                self.output_root,
-                "angle_%03d_run_%02d_startup_retries.json" %
-                (round(float(angle)), repeat))
-            write_json(retry_path, {
+            retry_label = "angle_%03d_run_%02d" % (round(float(angle)), repeat)
+            retry_dir = os.path.join(self.output_root, "results", retry_label)
+            os.makedirs(retry_dir, exist_ok=True)
+            write_json(os.path.join(retry_dir, "startup_retries.json"), {
                 "angle_deg": float(angle),
                 "repeat": int(repeat),
                 "attempts": [
@@ -739,8 +734,10 @@ class BatchRunner:
 
     def run(self, angles, repeats):
         os.makedirs(self.output_root, exist_ok=False)
+        os.makedirs(os.path.join(self.output_root, "bags"), exist_ok=True)
+        os.makedirs(os.path.join(self.output_root, "logs"), exist_ok=True)
+        os.makedirs(os.path.join(self.output_root, "results"), exist_ok=True)
         self.print_plan(angles, repeats)
-        write_json(os.path.join(self.output_root, "effective_config.json"), self.config)
         if self.dry_run:
             print("dry-run完成：未启动ROS、Gazebo或录包进程。")
             return []
