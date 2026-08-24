@@ -46,7 +46,7 @@ class InspectionMissionFsmNode {
     std::string fault_topic;
     std::string target_identity_topic;
     std::string target_reached_topic;
-    std::string reference_valid_topic;
+    std::string reference_epoch_topic;
     std::string odom_topic;
     std::string inspection_cloud_topic;
     private_nh_.param<std::string>("stop_topic", stop_topic, "/wtb/climb/stop");
@@ -64,8 +64,8 @@ class InspectionMissionFsmNode {
                                    "/wtb/blade_inspection/target_identity");
     private_nh_.param<std::string>("target_reached_topic", target_reached_topic,
                                    "/wtb/blade_inspection/target_reached_id");
-    private_nh_.param<std::string>("reference_valid_topic", reference_valid_topic,
-                                   "/wtb/control/reference_valid");
+    private_nh_.param<std::string>("reference_epoch_topic", reference_epoch_topic,
+                                   "/wtb/control/reference_epoch");
     private_nh_.param<std::string>("odom_topic", odom_topic, "/wtb/odom");
     private_nh_.param<std::string>("inspection_cloud_topic", inspection_cloud_topic,
                                    "/wtb/cloud_without_tower");
@@ -87,9 +87,9 @@ class InspectionMissionFsmNode {
     target_reached_sub_ = nh_.subscribe(
         target_reached_topic, 10,
         &InspectionMissionFsmNode::targetReachedCallback, this);
-    reference_valid_sub_ = nh_.subscribe(
-        reference_valid_topic, 1,
-        &InspectionMissionFsmNode::referenceValidCallback, this);
+    reference_epoch_sub_ = nh_.subscribe(
+        reference_epoch_topic, 1,
+        &InspectionMissionFsmNode::referenceEpochCallback, this);
     odom_sub_ = nh_.subscribe(odom_topic, 1,
                               &InspectionMissionFsmNode::odomCallback, this);
     inspection_cloud_sub_ = nh_.subscribe(
@@ -166,6 +166,21 @@ class InspectionMissionFsmNode {
            state == kHubDistanceHold;
   }
 
+  static bool sameIdentity(const std_msgs::Header& lhs,
+                           const std_msgs::Header& rhs) {
+    return lhs.seq == rhs.seq && lhs.stamp == rhs.stamp &&
+           normalizedFrame(lhs.frame_id) == normalizedFrame(rhs.frame_id);
+  }
+
+  bool referenceEpochValidLocked(const ros::Time& now) const {
+    if (!have_reference_epoch_ || reference_epoch_.seq != epoch_ ||
+        reference_epoch_.frame_id != state_) {
+      return false;
+    }
+    const double age = (now - reference_epoch_.stamp).toSec();
+    return age >= -0.1 && age <= stale_timeout_;
+  }
+
   void publishStateLocked() {
     std_msgs::String state_message;
     state_message.data = state_;
@@ -217,11 +232,15 @@ class InspectionMissionFsmNode {
 
   void targetIdentityCallback(const std_msgs::Header::ConstPtr& message) {
     if (message->seq == 0 || message->stamp.isZero()) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      have_current_target_identity_ = false;
+      have_reached_target_identity_ = false;
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    current_target_id_ = message->seq;
-    have_current_target_id_ = true;
+    current_target_identity_ = *message;
+    current_target_identity_.frame_id = normalizedFrame(message->frame_id);
+    have_current_target_identity_ = !current_target_identity_.frame_id.empty();
   }
 
   void targetReachedCallback(const std_msgs::Header::ConstPtr& message) {
@@ -229,19 +248,23 @@ class InspectionMissionFsmNode {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    if (have_current_target_id_ && message->seq != current_target_id_) {
+    std_msgs::Header reached = *message;
+    reached.frame_id = normalizedFrame(message->frame_id);
+    if (!have_current_target_identity_ ||
+        !sameIdentity(reached, current_target_identity_)) {
       ROS_WARN_THROTTLE(1.0, "[MISSION_FSM_CPP] ignored stale target ACK");
       return;
     }
-    reached_target_id_ = message->seq;
-    ever_reached_target_id_ = message->seq;
-    have_reached_target_id_ = true;
-    have_ever_reached_target_id_ = true;
+    reached_target_identity_ = reached;
+    have_reached_target_identity_ = true;
   }
 
-  void referenceValidCallback(const std_msgs::Bool::ConstPtr& message) {
+  void referenceEpochCallback(const std_msgs::Header::ConstPtr& message) {
     std::lock_guard<std::mutex> lock(mutex_);
-    reference_valid_ = message->data;
+    reference_epoch_ = *message;
+    have_reference_epoch_ =
+        message->seq > 0 && !message->stamp.isZero() &&
+        !message->frame_id.empty();
   }
 
   void odomCallback(const nav_msgs::Odometry::ConstPtr& message) {
@@ -404,30 +427,33 @@ class InspectionMissionFsmNode {
     if (state_ == kTowerClimb && stop_latched_) {
       transitionLocked(kHubEstimationHold, "tower stop latched");
     }
+    const bool reached_current_target =
+        have_current_target_identity_ && have_reached_target_identity_ &&
+        sameIdentity(current_target_identity_, reached_target_identity_);
+    const bool reference_valid = referenceEpochValidLocked(now);
+
     if (isHubState(state_) && alignment_complete_ &&
-        have_ever_reached_target_id_) {
+        reached_current_target) {
       transitionLocked(kBladeWaitReady,
                        "final hub target reached and alignment complete");
       return;
     }
 
     if (state_ == kHubEstimationHold) {
-      if (reference_valid_) {
+      if (reference_valid) {
         transitionLocked(kHubAlignment, "controller accepted hub target");
       }
     } else if (state_ == kHubAlignment) {
-      if (!reference_valid_) {
+      if (!reference_valid) {
         transitionLocked(kHubEstimationHold, "hub reference invalid");
-      } else if (have_current_target_id_ && have_reached_target_id_ &&
-                 current_target_id_ == reached_target_id_) {
+      } else if (reached_current_target) {
         transitionLocked(kHubDistanceHold, "hub target reached");
       }
     } else if (state_ == kHubDistanceHold) {
-      if (!reference_valid_) {
+      if (!reference_valid) {
         transitionLocked(kHubEstimationHold, "hub reference expired");
-      } else if (have_current_target_id_ &&
-                 (!have_reached_target_id_ ||
-                  current_target_id_ != reached_target_id_)) {
+      } else if (have_current_target_identity_ &&
+                 !reached_current_target) {
         transitionLocked(kHubAlignment, "new hub target");
       }
     } else if (state_ == kBladeWaitReady) {
@@ -452,7 +478,6 @@ class InspectionMissionFsmNode {
   uint32_t epoch_{1};
 
   bool stop_latched_{false};
-  bool reference_valid_{false};
   bool alignment_complete_{false};
   bool geometry_converged_{false};
   bool rest_angles_ready_{false};
@@ -462,12 +487,12 @@ class InspectionMissionFsmNode {
   bool directions_ready_{false};
   bool bri_ready_{false};
   bool px4_ready_{false};
-  bool have_current_target_id_{false};
-  bool have_reached_target_id_{false};
-  bool have_ever_reached_target_id_{false};
-  uint32_t current_target_id_{0};
-  uint32_t reached_target_id_{0};
-  uint32_t ever_reached_target_id_{0};
+  bool have_current_target_identity_{false};
+  bool have_reached_target_identity_{false};
+  std_msgs::Header current_target_identity_;
+  std_msgs::Header reached_target_identity_;
+  bool have_reference_epoch_{false};
+  std_msgs::Header reference_epoch_;
   std::string pending_fault_;
 
   bool have_odom_{false};
@@ -487,7 +512,7 @@ class InspectionMissionFsmNode {
   ros::Subscriber fault_sub_;
   ros::Subscriber target_identity_sub_;
   ros::Subscriber target_reached_sub_;
-  ros::Subscriber reference_valid_sub_;
+  ros::Subscriber reference_epoch_sub_;
   ros::Subscriber odom_sub_;
   ros::Subscriber inspection_cloud_sub_;
   ros::Subscriber alignment_complete_sub_;
