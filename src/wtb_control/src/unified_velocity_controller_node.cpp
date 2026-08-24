@@ -40,7 +40,7 @@ constexpr double kVectorEpsilon = 1.0e-8;
 constexpr const char* kControlPointsNamespace = "standalone_control_points";
 constexpr const char* kFlightPointsNamespace = "standalone_flight_points";
 
-bool finite(const double value) { return std::isfinite(value); }
+bool finiteScalar(const double value) { return std::isfinite(value); }
 
 bool finiteVector(const Eigen::Vector3d& value) {
   return value.array().isFinite().all();
@@ -54,7 +54,7 @@ double yawFromQuaternion(const geometry_msgs::Quaternion& quaternion) {
   const double norm = std::sqrt(
       quaternion.x * quaternion.x + quaternion.y * quaternion.y +
       quaternion.z * quaternion.z + quaternion.w * quaternion.w);
-  if (!finite(norm) || norm <= 1.0e-9) {
+  if (!finiteScalar(norm) || norm <= 1.0e-9) {
     return std::numeric_limits<double>::quiet_NaN();
   }
   const double x = quaternion.x / norm;
@@ -214,6 +214,9 @@ class UnifiedVelocityControllerNode {
     timer_ = nh_.createTimer(
         ros::Duration(1.0 / std::max(1.0, control_rate_)),
         &UnifiedVelocityControllerNode::timerCallback, this);
+    watchdog_timer_ = nh_.createWallTimer(
+        ros::WallDuration(0.1),
+        &UnifiedVelocityControllerNode::watchdogCallback, this);
 
     ROS_INFO_STREAM("[UNIFIED_VELOCITY_CPP] started; sole motion output="
                     << command_topic_ << " rate=" << control_rate_ << "Hz");
@@ -385,7 +388,7 @@ class UnifiedVelocityControllerNode {
     const Eigen::Vector3d position = pointVector(message->pose.pose.position);
     const double yaw = yawFromQuaternion(message->pose.pose.orientation);
     const std::string frame = normalizedFrame(message->header.frame_id);
-    if (!finiteVector(position) || !finite(yaw) || frame.empty()) {
+    if (!finiteVector(position) || !finiteScalar(yaw) || frame.empty()) {
       ROS_ERROR_THROTTLE(1.0,
                          "[UNIFIED_VELOCITY_CPP] rejected invalid WTB odom");
       return;
@@ -395,6 +398,8 @@ class UnifiedVelocityControllerNode {
     odom_yaw_ = yaw;
     odom_frame_ = frame;
     odom_received_ = ros::Time::now();
+    odom_received_wall_ = ros::WallTime::now();
+    watchdog_holding_ = false;
     have_odom_ = true;
     tryAcceptHubTargetLocked();
   }
@@ -402,7 +407,7 @@ class UnifiedVelocityControllerNode {
   void localPoseCallback(const geometry_msgs::PoseStamped::ConstPtr& message) {
     const Eigen::Vector3d position = pointVector(message->pose.position);
     const double yaw = yawFromQuaternion(message->pose.orientation);
-    if (!finiteVector(position) || !finite(yaw)) {
+    if (!finiteVector(position) || !finiteScalar(yaw)) {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -477,7 +482,7 @@ class UnifiedVelocityControllerNode {
     const Eigen::Vector3d position = pointVector(message->pose.position);
     const double yaw = yawFromQuaternion(message->pose.orientation);
     const std::string frame = normalizedFrame(message->header.frame_id);
-    if (!finiteVector(position) || !finite(yaw) || frame.empty() ||
+    if (!finiteVector(position) || !finiteScalar(yaw) || frame.empty() ||
         message->header.stamp.isZero()) {
       return;
     }
@@ -550,7 +555,7 @@ class UnifiedVelocityControllerNode {
 
   void activeSpeedCallback(const std_msgs::Float32::ConstPtr& message) {
     const double speed = message->data;
-    if (!finite(speed) || speed <= 0.0) {
+    if (!finiteScalar(speed) || speed <= 0.0) {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -631,7 +636,7 @@ class UnifiedVelocityControllerNode {
 
     const Eigen::Vector3d position = pointVector(target_pose_.pose.position);
     const double yaw = yawFromQuaternion(target_pose_.pose.orientation);
-    if (!finiteVector(position) || !finite(yaw)) {
+    if (!finiteVector(position) || !finiteScalar(yaw)) {
       return;
     }
 
@@ -821,7 +826,7 @@ class UnifiedVelocityControllerNode {
     plane->normal = normal;
     plane->distance = std::abs((odom_position_ - centroid).dot(normal));
     plane->point_count = surface.size();
-    return finite(plane->distance);
+    return finiteScalar(plane->distance);
   }
 
   double xHoldVelocityLocked() {
@@ -931,8 +936,6 @@ class UnifiedVelocityControllerNode {
     reference.has_yaw = true;
     reference.valid = true;
     reference.hard_hold = false;
-    reference.position_error = surface_distance_ - surface_distance;
-    reference.position_error = surface_distance_ - surface_distance;
     reference.position_error = this->surface_distance_ - surface_distance;
     reference.source = "TOWER_PROFILE";
     reference.detail = "tower profile fallback";
@@ -949,9 +952,11 @@ class UnifiedVelocityControllerNode {
     }
     const Eigen::Vector3d error = accepted_hub_position_ - odom_position_;
     const double distance = error.norm();
-    reference.velocity_map = distance <= hub_position_deadband_
-                                 ? Eigen::Vector3d::Zero()
-                                 : hub_position_kp_ * error;
+    if (distance <= hub_position_deadband_) {
+      reference.velocity_map.setZero();
+    } else {
+      reference.velocity_map = hub_position_kp_ * error;
+    }
     reference.desired_yaw_map = accepted_hub_yaw_;
     reference.has_yaw = true;
     reference.valid = true;
@@ -996,7 +1001,7 @@ class UnifiedVelocityControllerNode {
 
     const Eigen::Vector3d error = blade_flight_point_ - odom_position_;
     const double distance = error.norm();
-    if (!finite(distance) || distance > blade_max_target_distance_) {
+    if (!finiteScalar(distance) || distance > blade_max_target_distance_) {
       reference.detail = "blade target exceeds distance gate";
       reportBladeFaultLocked(reference.detail);
       return reference;
@@ -1005,10 +1010,12 @@ class UnifiedVelocityControllerNode {
     if (have_active_blade_speed_) {
       speed_limit = std::min(speed_limit, std::abs(active_blade_speed_));
     }
-    reference.velocity_map = distance <= blade_arrival_radius_
-                                 ? Eigen::Vector3d::Zero()
-                                 : wc::limitNorm(blade_position_kp_ * error,
-                                                 speed_limit);
+    if (distance <= blade_arrival_radius_) {
+      reference.velocity_map.setZero();
+    } else {
+      const Eigen::Vector3d desired_velocity = blade_position_kp_ * error;
+      reference.velocity_map = wc::limitNorm(desired_velocity, speed_limit);
+    }
     const Eigen::Vector3d look = blade_control_point_ - odom_position_;
     reference.desired_yaw_map =
         look.head<2>().norm() <= kVectorEpsilon
@@ -1103,8 +1110,8 @@ class UnifiedVelocityControllerNode {
         last_command_linear_, desired, max_linear_acceleration_, dt);
 
     double desired_yaw_rate = 0.0;
-    if (reference.has_yaw && finite(reference.desired_yaw_map) &&
-        finite(odom_yaw_)) {
+    if (reference.has_yaw && finiteScalar(reference.desired_yaw_map) &&
+        finiteScalar(odom_yaw_)) {
       desired_yaw_rate = wc::clamp(
           yaw_kp_ * wc::wrapAngle(reference.desired_yaw_map - odom_yaw_),
           -max_yaw_rate_, max_yaw_rate_);
@@ -1189,7 +1196,7 @@ class UnifiedVelocityControllerNode {
     std::lock_guard<std::mutex> lock(mutex_);
     const ros::Time now = ros::Time::now();
     double dt = (now - last_loop_time_).toSec();
-    if (!finite(dt) || dt <= 0.0 || dt > 0.5) {
+    if (!finiteScalar(dt) || dt <= 0.0 || dt > 0.5) {
       dt = 1.0 / control_rate_;
     }
     last_loop_time_ = now;
@@ -1249,6 +1256,26 @@ class UnifiedVelocityControllerNode {
     publishStatusLocked(reference.valid && !reference.hard_hold ? "ACTIVE"
                                                                 : "HOLD",
                         reference.detail, now, false, &reference);
+  }
+
+  void watchdogCallback(const ros::WallTimerEvent&) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_odom_ ||
+        (ros::WallTime::now() - odom_received_wall_).toSec() <=
+            stale_timeout_) {
+      return;
+    }
+    geometry_msgs::Twist zero;
+    command_pub_.publish(zero);
+    last_command_linear_.setZero();
+    last_command_yaw_rate_ = 0.0;
+    if (!watchdog_holding_) {
+      publishReferenceValidityLocked(false, ros::Time::now());
+      publishStatusLocked("WATCHDOG_HOLD", "odometry receive stream stopped",
+                          ros::Time::now(), true);
+      ROS_ERROR("[UNIFIED_VELOCITY_CPP] wall-time watchdog forced zero velocity");
+      watchdog_holding_ = true;
+    }
   }
 
   ros::NodeHandle nh_;
@@ -1343,6 +1370,8 @@ class UnifiedVelocityControllerNode {
   double odom_yaw_{0.0};
   std::string odom_frame_;
   ros::Time odom_received_;
+  ros::WallTime odom_received_wall_;
+  bool watchdog_holding_{false};
   bool have_local_pose_{false};
   Eigen::Vector3d local_position_{Eigen::Vector3d::Zero()};
   double local_yaw_{0.0};
@@ -1430,10 +1459,11 @@ class UnifiedVelocityControllerNode {
   ros::ServiceClient set_mode_client_;
   ros::ServiceClient arm_client_;
   ros::Timer timer_;
+  ros::WallTimer watchdog_timer_;
 };
 
 int main(int argc, char** argv) {
-  ros::init(argc, argv, "unified_velocity_controller");
+  ros::init(argc, argv, "unified_velocity_controller_node");
   UnifiedVelocityControllerNode node;
   ros::spin();
   return 0;

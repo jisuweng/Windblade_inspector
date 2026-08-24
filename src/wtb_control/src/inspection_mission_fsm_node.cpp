@@ -33,8 +33,13 @@ std::string normalizedFrame(const std::string& frame) {
 class InspectionMissionFsmNode {
  public:
   InspectionMissionFsmNode() : nh_(), private_nh_("~") {
+    if (!ros::Time::isValid()) {
+      ROS_INFO("[MISSION_FSM_CPP] waiting for valid simulation time");
+      ros::Time::waitForValid();
+    }
     private_nh_.param("rate", rate_hz_, 20.0);
     private_nh_.param("stale_timeout", stale_timeout_, 1.0);
+    private_nh_.param("reference_epoch_grace", reference_epoch_grace_, 0.5);
     private_nh_.param("inspection_blade_count", inspection_blade_count_, 3);
     inspection_blade_count_ = std::max(1, std::min(3, inspection_blade_count_));
 
@@ -431,6 +436,8 @@ class InspectionMissionFsmNode {
         have_current_target_identity_ && have_reached_target_identity_ &&
         sameIdentity(current_target_identity_, reached_target_identity_);
     const bool reference_valid = referenceEpochValidLocked(now);
+    const bool reference_epoch_settled =
+        (now - state_entered_).toSec() >= reference_epoch_grace_;
 
     if (isHubState(state_) && alignment_complete_ &&
         reached_current_target) {
@@ -444,13 +451,13 @@ class InspectionMissionFsmNode {
         transitionLocked(kHubAlignment, "controller accepted hub target");
       }
     } else if (state_ == kHubAlignment) {
-      if (!reference_valid) {
+      if (!reference_valid && reference_epoch_settled) {
         transitionLocked(kHubEstimationHold, "hub reference invalid");
       } else if (reached_current_target) {
         transitionLocked(kHubDistanceHold, "hub target reached");
       }
     } else if (state_ == kHubDistanceHold) {
-      if (!reference_valid) {
+      if (!reference_valid && reference_epoch_settled) {
         transitionLocked(kHubEstimationHold, "hub reference expired");
       } else if (have_current_target_identity_ &&
                  !reached_current_target) {
@@ -471,6 +478,7 @@ class InspectionMissionFsmNode {
 
   double rate_hz_{20.0};
   double stale_timeout_{1.0};
+  double reference_epoch_grace_{0.5};
   int inspection_blade_count_{3};
   int current_blade_id_{1};
   std::string state_{kTowerClimb};
@@ -527,8 +535,26 @@ class InspectionMissionFsmNode {
   ros::Timer timer_;
 };
 
+constexpr const char* InspectionMissionFsmNode::kTowerClimb;
+constexpr const char* InspectionMissionFsmNode::kHubEstimationHold;
+constexpr const char* InspectionMissionFsmNode::kHubAlignment;
+constexpr const char* InspectionMissionFsmNode::kHubDistanceHold;
+constexpr const char* InspectionMissionFsmNode::kBladeWaitReady;
+constexpr const char* InspectionMissionFsmNode::kBladeBboxBuild;
+constexpr const char* InspectionMissionFsmNode::kBladeApproach;
+constexpr const char* InspectionMissionFsmNode::kBladeYellow;
+constexpr const char* InspectionMissionFsmNode::kBladeYellowToRed;
+constexpr const char* InspectionMissionFsmNode::kBladeRed;
+constexpr const char* InspectionMissionFsmNode::kBladeRedToPurple;
+constexpr const char* InspectionMissionFsmNode::kBladePurple;
+constexpr const char* InspectionMissionFsmNode::kBladePurpleToBlue;
+constexpr const char* InspectionMissionFsmNode::kBladeBlue;
+constexpr const char* InspectionMissionFsmNode::kBladeReturn;
+constexpr const char* InspectionMissionFsmNode::kInspectionFinished;
+constexpr const char* InspectionMissionFsmNode::kInspectionError;
+
 int main(int argc, char** argv) {
-  ros::init(argc, argv, "inspection_mission_fsm");
+  ros::init(argc, argv, "inspection_mission_fsm_node");
   InspectionMissionFsmNode node;
   ros::spin();
   return 0;

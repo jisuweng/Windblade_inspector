@@ -32,3 +32,8 @@ TEST(ControlMath, BrakingSpeedFallsToZeroAtDeadband) {
   EXPECT_DOUBLE_EQ(wc::brakingSpeed(0.2, 0.2, 1.5), 0.0);
   EXPECT_NEAR(wc::brakingSpeed(0.7, 0.2, 1.5), std::sqrt(1.5), 1.0e-12);
 }
+
+int main(int argc, char** argv) {
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
