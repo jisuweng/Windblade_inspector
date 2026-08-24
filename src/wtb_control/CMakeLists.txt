@@ -1,0 +1,56 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(wtb_control)
+
+add_compile_options(-std=c++14 -Wall -Wextra -Wpedantic)
+
+find_package(catkin REQUIRED COMPONENTS
+  geometry_msgs
+  mavros_msgs
+  nav_msgs
+  roscpp
+  sensor_msgs
+  std_msgs
+  visualization_msgs
+)
+find_package(Eigen3 REQUIRED)
+
+catkin_package(
+  INCLUDE_DIRS include
+  CATKIN_DEPENDS geometry_msgs mavros_msgs nav_msgs roscpp sensor_msgs std_msgs visualization_msgs
+  DEPENDS EIGEN3
+)
+
+include_directories(
+  include
+  ${catkin_INCLUDE_DIRS}
+  ${EIGEN3_INCLUDE_DIRS}
+)
+
+add_executable(unified_velocity_controller_node
+  src/unified_velocity_controller_node.cpp
+)
+target_link_libraries(unified_velocity_controller_node ${catkin_LIBRARIES})
+
+add_executable(inspection_mission_fsm_node
+  src/inspection_mission_fsm_node.cpp
+)
+target_link_libraries(inspection_mission_fsm_node ${catkin_LIBRARIES})
+
+if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(test_control_math test/test_control_math.cpp)
+  if(TARGET test_control_math)
+    target_link_libraries(test_control_math ${catkin_LIBRARIES})
+  endif()
+endif()
+
+install(TARGETS
+  unified_velocity_controller_node
+  inspection_mission_fsm_node
+  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+install(DIRECTORY include/${PROJECT_NAME}/
+  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
+)
+install(DIRECTORY config launch
+  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
+)
