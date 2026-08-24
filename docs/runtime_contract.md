@@ -225,7 +225,7 @@
 | `oriented_rotor_normal` | `Vector3Stamped` | 有向法向 |
 | `/blade_direction` | `PoseArray` | 三叶片方向 |
 | `/blade_id` | `String` | 停机角结果/标签 |
-| `/front_blade_id` | `Int32` | 当前前向叶片 |
+| `/wtb/blade_inspection/current_blade_id` | `Int32` | 当前 Mission 叶片；参数名仍为 `front_blade_id_topic` |
 | `/rest_angle` | `Float32MultiArray` | 停机角数组 |
 | `/wtb/odom` | `Odometry` | UAV 位置；不直接订阅 Gazebo world pose |
 | `/hub_circle_radius` | `Float32` | 可选根部尺度 |
@@ -244,7 +244,7 @@
 | `/blade_points` | `PointCloud2` / 1 / no | 累计叶片点，默认 `map`，使用输入/当前计算 stamp |
 | `/inspection_paths` | `MarkerArray` / 1 / no | 规划预览可视化，不是执行器路径输入 |
 | `/blade_bbox_status` | `Marker` / 1 / no | 调试状态 |
-| `/selected_blade_id` | `Int32` / 1 / yes | 选择结果 |
+| `/blade_bbox/selected_blade_id` | `Int32` / 1 / yes | 选择结果 |
 | `/blade_bbox/state` | `fans_move/BladeBBox` / 1 / yes | 结构化 bbox；含 `valid/stable/frozen`、`last_cloud_stamp`、`last_extension_stamp` |
 | `/blade_bbox/freeze` | `std_srvs/SetBool` | **实际注册**；冻结/解冻结构化观察盒 |
 
@@ -406,4 +406,3 @@
 3. `stage_complete` 复用 Header：`seq` 是 blade ID、`frame_id` 是 FSM state、stamp 是事件时间；这不是几何 frame。
 4. 多个 Bool/String/Float 数组是 latched 且无 timestamp/epoch，重启和跨任务复用依赖节点自身清理逻辑。
 5. `Pose`/`Twist` XTDrone 命令没有 Header，因此 freshness 只能由进程外的发布器生命周期和桥内策略保证；当前桥没有 TTL。
-

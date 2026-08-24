@@ -193,4 +193,3 @@ blade_flight_point_px4_controller --[C Pose]--> /cmd_pose_enu ──────
 ## 当前记录覆盖缺口
 
 `config/auto_simulation.yaml` 已记录 raw/filtered 点云、塔筒、front geometry、Fermat、FSM 和部分 blade 状态，但未记录结构化 `/blade_bbox/state`、`/blade_points`、`/blade_inspection/paths`、`/blade_inspection/active_point_pair`、`/xtdrone/iris_0/cmd_pose_enu`、`/iris_0/mavros/setpoint_raw/local`。另外配置记录 `/blade_px4_controller/fault`，而源码默认实际发布 `/wtb/blade_inspection/fault`。这些属于回归可观测性缺口，详见 findings；本阶段不修改配置。
-

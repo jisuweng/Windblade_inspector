@@ -490,13 +490,42 @@ Medium：一次性搬迁全部脚本风险很高。
 
 devel/install space、任意 cwd、旧 runner 命令和 Python 单测均可加载同一实现。
 
+## RF-017：现有测试集合与当前源码结构不同步
+
+**Location**
+
+`scripts/tests/`，尤其 `test_cluster_stop_odometry_guard.py`、`test_cluster_stop_rotor_geometry.py`、`test_paper_fermat_geometry.py`。
+
+**Current Behavior**
+
+Phase 1 运行 `unittest discover` 共发现 26 项：23 项通过，3 项在导入/收集阶段报错。两个 cluster-stop 测试从 `scripts/cluster_stop_climb.py` 导入，但实现当前位于 `scripts/前期测试脚本/`；paper Fermat 测试期待 `停机角估计.py` 导出已不存在的 `BladeHubFrontDetector`。另外部分 `test_*.py` 使用自定义 `run()` 而非 unittest case，discover 导入成功但不计入用例：单独运行时 `test_automatic_tower_profile_filter.py` 通过，`test_tower_profile_target_handshake.py` 因 fixture 缺少当前实现的 `pending_fault` 状态而失败。
+
+**Expected Behavior**
+
+统一入口应能收集并运行全部声明测试，测试引用当前生产实现或明确标记为 legacy/归档。
+
+**Reason it may be a bug**
+
+测试已不能作为全绿基线；后续重构失败可能与既有陈旧测试混在一起。
+
+**Risk**
+
+High for refactor confidence，Low for current runtime：不直接改变飞行，但会削弱回归门。
+
+**Suggested Fix**
+
+先确认三个测试对应的是当前算法还是已归档 legacy；分别更新 import/断言或移入 legacy test suite。将自定义 `run()` 接入统一 runner，但不要为让测试通过而恢复已废弃生产接口。
+
+**Verification**
+
+在固定 ROS/Python 环境中，统一命令能够收集所有目标测试；无 import error，测试数量固定并在 CI/本地一致。
+
 ## 优先级汇总
 
 | Priority | Findings | Action gate |
 |---|---|---|
 | P0 安全设计 | RF-002 | 必须先有 TTL/HOLD/ownership 设计和 SITL 故障回归；不是 Phase 1 修复项 |
-| P1 可疑功能/证据缺口 | RF-001、RF-003、RF-004、RF-006 | 各自复现后单独批准；先补观测与测试 |
+| P1 可疑功能/证据缺口 | RF-001、RF-003、RF-004、RF-006、RF-017 | 各自复现后单独批准；先补观测与测试 |
 | P1 高耦合协议 | RF-010、RF-011、RF-012 | 暂缓到 FSM/control protocol 阶段 |
 | P2 低行为风险清理 | RF-005、RF-007、RF-009、RF-013、RF-015、RF-016 | 先做引用/契约测试；适合分小提交 |
 | P2 高复杂度拆分 | RF-008 | 等前半链 golden replay 完成后再做 |
-

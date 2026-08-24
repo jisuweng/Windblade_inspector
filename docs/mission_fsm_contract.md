@@ -90,6 +90,8 @@ BLADE_BBOX_BUILD 或任一叶片活动状态 + fault → INSPECTION_ERROR
 
 ## 消息协议的真实语义
 
+显式检查项：`String`、`Header.seq`、`Header.frame_id`、`timestamp`、`latch`、`target_identity`、`target_reached_id`、`stage_complete`、`fault`。在当前实现中，“timestamp”具体落在 ROS `Header.stamp` 或节点的本地接收/状态进入时间上；无 Header 的 String/Bool 不具备该字段。
+
 ### `/wtb/climb/fsm_state` — `std_msgs/String`, latched
 
 - payload 是唯一权威状态名。
@@ -149,4 +151,3 @@ BLADE_BBOX_BUILD 或任一叶片活动状态 + fault → INSPECTION_ERROR
 2. Hub target 和 blade stage 都形成跨节点反馈环；回放测试必须保留事件时间与 latch 行为，不能只比较最终值。
 3. `geometry_converged` 不是 Mission 可以进入 blade 的充分条件；还需 final target ACK、`alignment_complete` 以及其他 geometry/PX4/cloud ready。
 4. `INSPECTION_FINISHED` 只代表叶片任务完成，不代表 `AUTO.LAND`、落地或 disarm。
-

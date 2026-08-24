@@ -165,4 +165,3 @@ Fermat final target ACK
 ## 后续设计输入（仅记录，不实施）
 
 若进入 Phase 2，应先写独立安全设计和回归验收，再考虑：单一 bridge owner token、source/epoch、收到时间、TTL、过期到当前 pose HOLD、控制权切换 ACK、桥层冲突拒绝以及 position/velocity 不同 TTL。任何实现都可能改变飞行行为，不能作为普通清理顺手完成。
-

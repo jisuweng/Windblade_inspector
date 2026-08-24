@@ -83,6 +83,8 @@
 
 ## 输出记录清单
 
+附件要求的输出术语与实际 Topic 对应关系为：tower model、cloud_without_tower、climb stop、rotor normal、rotor plane、mission state、target pose、blade bbox、inspection path、active point pair、stage complete、fault、PX4 command；下表给出可执行的完整记录集合。
+
 | Group | Topics / artifacts |
 |---|---|
 | Tower model | `/wtb/tower_profile/status`、`ready`、`reference`、`axis_reference`、`axis_reference_identity`、markers |
@@ -205,6 +207,6 @@
 - 现有 full-named bag 不能证明完整叶片控制输出等价。
 - IMU 未在当前 recorder 清单中。
 - 尚无统一 comparison tool；后续应先实现只读比较器，不修改算法节点。
+- Phase 1 的现有测试基线为 `unittest discover` 发现 26 项、23 项通过、3 项导入/收集错误；自定义 runner 中 tower filter 测试通过，target handshake 因旧 fixture 缺少 `pending_fault` 而失败。具体漂移见 `RF-017`。
 
 这些缺口先记录，不在 Phase 1 修改配置或代码。
-
