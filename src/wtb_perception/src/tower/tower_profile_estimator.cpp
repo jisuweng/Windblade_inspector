@@ -155,9 +155,15 @@ bool TowerProfileEstimator::radialPeak(const std::vector<double>& radii,
   }
   std::vector<int> order(static_cast<std::size_t>(histogram_size));
   std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), [&counts](int left, int right) {
-    return counts[static_cast<std::size_t>(left)] >
-           counts[static_cast<std::size_t>(right)];
+  std::sort(order.begin(), order.end(), [&counts](int left, int right) {
+    const int left_count = counts[static_cast<std::size_t>(left)];
+    const int right_count = counts[static_cast<std::size_t>(right)];
+    if (left_count != right_count) {
+      return left_count > right_count;
+    }
+    // NumPy's argsort(counts)[::-1] visits the higher histogram index first
+    // when counts are equal.
+    return left > right;
   });
 
   bool found = false;

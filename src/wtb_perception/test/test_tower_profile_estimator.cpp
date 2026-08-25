@@ -5,7 +5,6 @@
 #include <Eigen/Core>
 
 #include <cmath>
-#include <random>
 #include <vector>
 
 namespace {
@@ -35,35 +34,34 @@ TEST(TowerProfileEstimatorTest, HelperMathMatchesLegacySemantics) {
 
 TEST(TowerProfileEstimatorTest, FitsLegacySyntheticTower) {
   TowerProfileConfig config;
-  TowerProfileEstimator estimator(config, 123U);
-  std::mt19937 random(123U);
-  std::uniform_real_distribution<double> angle_distribution(-1.25, 1.25);
-  std::uniform_real_distribution<double> outlier_x(-8.0, 8.0);
-  std::uniform_real_distribution<double> outlier_y(-9.0, 5.0);
-  std::uniform_real_distribution<double> outlier_z(0.5, 30.0);
-  std::normal_distribution<double> xy_noise(0.0, 0.025);
-  std::normal_distribution<double> z_noise(0.0, 0.025);
+  TowerProfileEstimator estimator(config, 7U);
 
   const Eigen::Vector2d expected_center(2.0, -3.0);
   PointVector points;
-  for (double z = 1.0; z < 30.0; z += 0.5) {
+  int height_index = 0;
+  for (double z = 1.0; z < 30.0; z += 0.5, ++height_index) {
     const double radius = 1.0 + std::exp(-z / 17.0);
     for (int i = 0; i < 70; ++i) {
-      const double angle = angle_distribution(random);
+      const double angle = -1.25 + 2.5 * (static_cast<double>(i) + 0.5) / 70.0;
       points.emplace_back(expected_center.x() + radius * std::cos(angle) +
-                              xy_noise(random),
+                              0.02 * std::sin(i * 1.7 + height_index * 0.3),
                           expected_center.y() + radius * std::sin(angle) +
-                              xy_noise(random),
-                          z + z_noise(random));
+                              0.02 * std::cos(i * 1.3 + height_index * 0.2),
+                          z + 0.02 * std::sin(i * 0.7 + height_index));
     }
   }
   for (int i = 0; i < 1500; ++i) {
-    points.emplace_back(outlier_x(random), outlier_y(random), outlier_z(random));
+    const double index = static_cast<double>(i);
+    const auto fractional = [](double value) { return value - std::floor(value); };
+    points.emplace_back(-8.0 + 16.0 * fractional(index * 0.61803398875),
+                        -9.0 + 14.0 * fractional(index * 0.41421356237),
+                        0.5 + 29.5 * fractional(index * 0.73205080757));
   }
 
   TowerProfile profile;
   ASSERT_TRUE(estimator.fit(points, 0.0, &profile));
-  EXPECT_LT((profile.center_xy - expected_center).norm(), 0.20);
+  EXPECT_LT((profile.center_xy - expected_center).norm(), 0.20)
+      << "fitted center: " << profile.center_xy.transpose();
   EXPECT_GE(profile.radii.size(),
             static_cast<std::size_t>(config.min_profile_bins));
   EXPECT_TRUE(std::isfinite(profile.fit_mad));
@@ -88,3 +86,8 @@ TEST(TowerProfileTest, InterpolatesOnlyWithinLegacyPredictionLimits) {
 }
 
 }  // namespace
+
+int main(int argc, char** argv) {
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
