@@ -15,9 +15,8 @@
 #include <std_msgs/Bool.h>
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
-#include <std_msgs/Int32.h>
-#include <std_msgs/String.h>
-#include <visualization_msgs/MarkerArray.h>
+#include <wtb_interfaces/ActivePointPair.h>
+#include <wtb_interfaces/MissionStatus.h>
 
 #include "wtb_control/controller_config.hpp"
 #include "wtb_control/controller_types.hpp"
@@ -39,13 +38,8 @@ class ControllerNode : private ControllerConfig {
   void odomCallback(const nav_msgs::Odometry::ConstPtr& message);
   void localPoseCallback(const geometry_msgs::PoseStamped::ConstPtr& message);
   void mavrosStateCallback(const mavros_msgs::State::ConstPtr& message);
-  void fsmEpochCallback(const std_msgs::Header::ConstPtr& message);
-  void bladeIdCallback(const std_msgs::Int32::ConstPtr& message);
-  void missionStateCallback(const std_msgs::String::ConstPtr& message);
-  void hubStateCallback(const std_msgs::String::ConstPtr& message);
-  void bladeStateCallback(const std_msgs::String::ConstPtr& message);
-  void bladeSegmentCallback(const std_msgs::String::ConstPtr& message);
-  void faultReasonCallback(const std_msgs::String::ConstPtr& message);
+  void missionStatusCallback(
+      const wtb_interfaces::MissionStatus::ConstPtr& message);
   bool ageFresh(const ros::Time& now, const ros::Time& received,
                 double timeout) const;
   bool odomFreshLocked(const ros::Time& now) const;
@@ -70,7 +64,7 @@ class ControllerNode : private ControllerConfig {
 
   // Blade reference generation, implemented in blade_controller.cpp.
   void activePointsCallback(
-      const visualization_msgs::MarkerArray::ConstPtr& message);
+      const wtb_interfaces::ActivePointPair::ConstPtr& message);
   void activeSpeedCallback(const std_msgs::Float32::ConstPtr& message);
   bool bladePointsFreshLocked(const ros::Time& now) const;
   Reference bladeReferenceLocked(const ros::Time& now);
@@ -195,13 +189,7 @@ class ControllerNode : private ControllerConfig {
   ros::Subscriber target_ready_sub_;
   ros::Subscriber active_points_sub_;
   ros::Subscriber active_speed_sub_;
-  ros::Subscriber fsm_epoch_sub_;
-  ros::Subscriber blade_id_sub_;
-  ros::Subscriber mission_state_sub_;
-  ros::Subscriber hub_state_sub_;
-  ros::Subscriber blade_state_sub_;
-  ros::Subscriber blade_segment_sub_;
-  ros::Subscriber fault_reason_sub_;
+  ros::Subscriber mission_status_sub_;
   ros::ServiceClient set_mode_client_;
   ros::ServiceClient arm_client_;
   ros::Timer timer_;

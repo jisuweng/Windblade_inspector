@@ -62,7 +62,7 @@ processes:
 
   algorithms:
     - name: tower_profile_filter
-      command: [python3, "{workspace}/scripts/automatic_tower_profile_filter.py"]
+      command: [rosrun, wtb_perception, tower_profile_node]
     - name: front_geometry_stop
       command: [python3, "{workspace}/scripts/front_geometry_climb_stop.py"]
     - name: stop_angle_estimator

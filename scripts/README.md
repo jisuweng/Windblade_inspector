@@ -3,6 +3,8 @@
 这里只记录 `scripts/` 根目录的运行脚本。子目录中的实验、自动化、仿真
 辅助脚本不属于当前叶片巡检主链路。
 
+Tower 生产入口现为 `wtb_perception/tower_profile_node`；`automatic_tower_profile_filter.py` 仅保留为 `REFERENCE_ONLY`。
+
 ## 当前运行链路
 
 ```text

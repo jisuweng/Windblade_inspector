@@ -14,9 +14,11 @@
 #include <std_msgs/Header.h>
 #include <std_msgs/Int32.h>
 #include <std_msgs/String.h>
+#include <wtb_interfaces/MissionStatus.h>
 
 #include "wtb_control/controller_utils.hpp"
 #include "wtb_control/mission_fsm.hpp"
+#include "wtb_control/mission_status_wire.hpp"
 #include "wtb_control/terminal_visualizer.hpp"
 
 namespace wtb_control {
@@ -127,6 +129,8 @@ class InspectionMissionFsmNode {
                                    "/wtb/mission/blade_segment");
     private_nh_.param<std::string>("fault_reason_topic", fault_reason_topic_,
                                    "/wtb/mission/fault_reason");
+    private_nh_.param<std::string>("mission_status_topic", mission_status_topic_,
+                                   "/wtb/mission/status");
   }
 
   void initializeRosInterfaces() {
@@ -144,6 +148,9 @@ class InspectionMissionFsmNode {
         nh_.advertise<std_msgs::String>(blade_segment_topic_, 1, true);
     fault_reason_pub_ =
         nh_.advertise<std_msgs::String>(fault_reason_topic_, 1, true);
+    mission_status_pub_ =
+        nh_.advertise<wtb_interfaces::MissionStatus>(mission_status_topic_, 1,
+                                                     true);
 
     stop_sub_ = nh_.subscribe(stop_topic_, 1,
                               &InspectionMissionFsmNode::stopCallback, this);
@@ -404,6 +411,10 @@ class InspectionMissionFsmNode {
   }
 
   void publishStateLocked(const MissionSnapshot& state) {
+    const wtb_interfaces::MissionStatus status =
+        makeMissionStatus(state, ros::Time::now());
+    mission_status_pub_.publish(status);
+
     publishText(state_pub_, state.compatibility_state);
 
     std_msgs::Header epoch_message;
@@ -521,6 +532,7 @@ class InspectionMissionFsmNode {
   std::string blade_state_topic_;
   std::string blade_segment_topic_;
   std::string fault_reason_topic_;
+  std::string mission_status_topic_;
 
   ros::Publisher state_pub_;
   ros::Publisher epoch_pub_;
@@ -530,6 +542,7 @@ class InspectionMissionFsmNode {
   ros::Publisher blade_state_pub_;
   ros::Publisher blade_segment_pub_;
   ros::Publisher fault_reason_pub_;
+  ros::Publisher mission_status_pub_;
   ros::Subscriber stop_sub_;
   ros::Subscriber stage_complete_sub_;
   ros::Subscriber fault_sub_;

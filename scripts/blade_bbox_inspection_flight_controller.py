@@ -29,6 +29,7 @@ from std_msgs.msg import (Bool, Float32, Float32MultiArray, Float64, Header,
                           Int32, String)
 from std_srvs.srv import SetBool, Trigger, TriggerResponse
 from visualization_msgs.msg import Marker, MarkerArray
+from wtb_interfaces.msg import ActivePointPair
 
 try:
     from fans_move.msg import BladeBBox, InspectionPathArray, InspectionPoint
@@ -356,6 +357,9 @@ class BladeBBoxInspectionFlightController:
             queue_size=1, latch=True)
         self.pair_marker_pub = rospy.Publisher(
             "/blade_inspection/active_point_pair", MarkerArray,
+            queue_size=1, latch=True)
+        self.typed_pair_pub = rospy.Publisher(
+            "/wtb/blade_inspection/active_point_pair", ActivePointPair,
             queue_size=1, latch=True)
         self.marker_pub = rospy.Publisher(
             "/blade_inspection/mission_markers", MarkerArray,
@@ -1297,6 +1301,12 @@ class BladeBBoxInspectionFlightController:
         self.speed_pub.publish(Float32(data=speed))
         command_flight_point, command_observation_point = \
             self._command_point_pair_locked(point)
+
+        pair = ActivePointPair()
+        pair.header = point.header
+        pair.flight_point = command_flight_point
+        pair.observation_point = command_observation_point
+        self.typed_pair_pub.publish(pair)
 
         # 兼容现有PX4控制器：MarkerArray中只含一个活动点对。
         pair_array = MarkerArray()

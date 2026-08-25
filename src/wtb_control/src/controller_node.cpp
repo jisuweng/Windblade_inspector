@@ -11,6 +11,7 @@
 
 #include "wtb_control/control_math.hpp"
 #include "wtb_control/controller_utils.hpp"
+#include "wtb_control/mission_status_wire.hpp"
 
 namespace wtb_control {
 
@@ -52,20 +53,8 @@ ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
       active_points_topic_, 1, &ControllerNode::activePointsCallback, this);
   active_speed_sub_ = nh_.subscribe(
       active_speed_topic_, 1, &ControllerNode::activeSpeedCallback, this);
-  fsm_epoch_sub_ = nh_.subscribe(
-      fsm_epoch_topic_, 1, &ControllerNode::fsmEpochCallback, this);
-  blade_id_sub_ = nh_.subscribe(
-      current_blade_topic_, 1, &ControllerNode::bladeIdCallback, this);
-  mission_state_sub_ = nh_.subscribe(
-      mission_state_topic_, 1, &ControllerNode::missionStateCallback, this);
-  hub_state_sub_ = nh_.subscribe(
-      hub_state_topic_, 1, &ControllerNode::hubStateCallback, this);
-  blade_state_sub_ = nh_.subscribe(
-      blade_state_topic_, 1, &ControllerNode::bladeStateCallback, this);
-  blade_segment_sub_ = nh_.subscribe(
-      blade_segment_topic_, 1, &ControllerNode::bladeSegmentCallback, this);
-  fault_reason_sub_ = nh_.subscribe(
-      fault_reason_topic_, 1, &ControllerNode::faultReasonCallback, this);
+  mission_status_sub_ = nh_.subscribe(
+      mission_status_topic_, 1, &ControllerNode::missionStatusCallback, this);
 
   set_mode_client_ =
       nh_.serviceClient<mavros_msgs::SetMode>(set_mode_service_);
@@ -139,28 +128,40 @@ void ControllerNode::mavrosStateCallback(
   have_mavros_state_ = true;
 }
 
-void ControllerNode::fsmEpochCallback(
-    const std_msgs::Header::ConstPtr& message) {
-  const std::string state = message->frame_id;
-  if (message->seq == 0 || message->stamp.isZero() ||
-      !knownMissionState(state)) {
-    ROS_ERROR_THROTTLE(1.0, "[CONTROLLER_CPP] rejected invalid FSM epoch");
+void ControllerNode::missionStatusCallback(
+    const wtb_interfaces::MissionStatus::ConstPtr& message) {
+  DecodedMissionStatus status;
+  if (!decodeMissionStatus(*message, &status)) {
+    ROS_ERROR_THROTTLE(1.0,
+                       "[CONTROLLER_CPP] rejected invalid mission status");
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  if (have_epoch_ && message->seq == epoch_ &&
-      message->stamp == epoch_entered_ && state == mission_state_) {
-    return;
-  }
-  if (have_epoch_ && message->stamp < epoch_entered_) {
-    ROS_WARN_THROTTLE(1.0, "[CONTROLLER_CPP] ignored older FSM epoch");
+  if (have_epoch_ && status.state_entered_at < epoch_entered_) {
+    ROS_WARN_THROTTLE(1.0, "[CONTROLLER_CPP] ignored older mission status");
     return;
   }
 
-  epoch_ = message->seq;
-  epoch_entered_ = message->stamp;
+  current_blade_id_ = status.current_blade_id;
+  hierarchy_mission_state_ = status.mission_state;
+  hierarchy_hub_state_ = status.hub_state;
+  hierarchy_blade_state_ = status.blade_state;
+  hierarchy_blade_segment_ = status.blade_segment;
+  hierarchy_fault_reason_ = status.fault_reason;
+  if (!status.fault_detail.empty()) {
+    hierarchy_fault_reason_ += ": " + status.fault_detail;
+  }
+
+  if (have_epoch_ && status.epoch == epoch_ &&
+      status.state_entered_at == epoch_entered_ &&
+      status.compatibility_state == mission_state_) {
+    return;
+  }
+
+  epoch_ = status.epoch;
+  epoch_entered_ = status.state_entered_at;
   epoch_received_ = ros::Time::now();
-  mission_state_ = state;
+  mission_state_ = status.compatibility_state;
   have_epoch_ = true;
   authority_phase_ = "PREPARE_HOLD";
   authority_phase_started_ = epoch_received_;
@@ -179,42 +180,6 @@ void ControllerNode::fsmEpochCallback(
     ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
                     << " state=" << mission_state_ << " -> PREPARE_HOLD");
   }
-}
-
-void ControllerNode::bladeIdCallback(
-    const std_msgs::Int32::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  current_blade_id_ = message->data;
-}
-
-void ControllerNode::missionStateCallback(
-    const std_msgs::String::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  hierarchy_mission_state_ = message->data;
-}
-
-void ControllerNode::hubStateCallback(
-    const std_msgs::String::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  hierarchy_hub_state_ = message->data;
-}
-
-void ControllerNode::bladeStateCallback(
-    const std_msgs::String::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  hierarchy_blade_state_ = message->data;
-}
-
-void ControllerNode::bladeSegmentCallback(
-    const std_msgs::String::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  hierarchy_blade_segment_ = message->data;
-}
-
-void ControllerNode::faultReasonCallback(
-    const std_msgs::String::ConstPtr& message) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  hierarchy_fault_reason_ = message->data;
 }
 
 bool ControllerNode::ageFresh(const ros::Time& now,

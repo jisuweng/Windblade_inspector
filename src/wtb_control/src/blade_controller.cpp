@@ -4,7 +4,6 @@
 #include <cmath>
 
 #include <std_msgs/String.h>
-#include <visualization_msgs/Marker.h>
 
 #include "wtb_control/control_math.hpp"
 #include "wtb_control/controller_utils.hpp"
@@ -12,39 +11,13 @@
 namespace wtb_control {
 
 void ControllerNode::activePointsCallback(
-    const visualization_msgs::MarkerArray::ConstPtr& message) {
-  const visualization_msgs::Marker* control_marker = nullptr;
-  const visualization_msgs::Marker* flight_marker = nullptr;
-  for (const auto& marker : message->markers) {
-    if (marker.action == visualization_msgs::Marker::DELETE ||
-        marker.action == visualization_msgs::Marker::DELETEALL) {
-      continue;
-    }
-    if (marker.ns == kControlPointsNamespace) {
-      control_marker = &marker;
-    } else if (marker.ns == kFlightPointsNamespace) {
-      flight_marker = &marker;
-    }
-  }
-  if (control_marker == nullptr || flight_marker == nullptr ||
-      control_marker->points.empty() || flight_marker->points.empty()) {
+    const wtb_interfaces::ActivePointPair::ConstPtr& message) {
+  const std::string frame = normalizedFrame(message->header.frame_id);
+  if (frame.empty() || message->header.stamp.isZero()) {
     return;
   }
-
-  const std::string control_frame =
-      normalizedFrame(control_marker->header.frame_id);
-  const std::string flight_frame =
-      normalizedFrame(flight_marker->header.frame_id);
-  if (control_frame.empty() || flight_frame.empty() ||
-      control_frame != flight_frame ||
-      control_marker->header.stamp.isZero() ||
-      flight_marker->header.stamp.isZero() ||
-      std::abs((control_marker->header.stamp - flight_marker->header.stamp)
-                   .toSec()) > 0.05) {
-    return;
-  }
-  const Eigen::Vector3d control = pointVector(control_marker->points.back());
-  const Eigen::Vector3d flight = pointVector(flight_marker->points.back());
+  const Eigen::Vector3d control = pointVector(message->observation_point);
+  const Eigen::Vector3d flight = pointVector(message->flight_point);
   if (!finiteVector(control) || !finiteVector(flight)) {
     return;
   }
@@ -53,8 +26,7 @@ void ControllerNode::activePointsCallback(
   if (!have_epoch_ || !bladeActiveState(mission_state_)) {
     return;
   }
-  const ros::Time stamp =
-      std::min(control_marker->header.stamp, flight_marker->header.stamp);
+  const ros::Time stamp = message->header.stamp;
   if (stamp <= epoch_entered_) {
     ROS_WARN_THROTTLE(
         1.0, "[CONTROLLER_CPP] ignored blade point from previous epoch");
@@ -62,7 +34,7 @@ void ControllerNode::activePointsCallback(
   }
   blade_control_point_ = control;
   blade_flight_point_ = flight;
-  blade_points_frame_ = flight_frame;
+  blade_points_frame_ = frame;
   blade_points_stamp_ = stamp;
   blade_points_received_ = ros::Time::now();
   blade_points_epoch_ = epoch_;

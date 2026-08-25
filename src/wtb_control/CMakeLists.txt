@@ -10,13 +10,13 @@ find_package(catkin REQUIRED COMPONENTS
   roscpp
   sensor_msgs
   std_msgs
-  visualization_msgs
+  wtb_interfaces
 )
 find_package(Eigen3 REQUIRED)
 
 catkin_package(
   INCLUDE_DIRS include
-  CATKIN_DEPENDS geometry_msgs mavros_msgs nav_msgs roscpp sensor_msgs std_msgs visualization_msgs
+  CATKIN_DEPENDS geometry_msgs mavros_msgs nav_msgs roscpp sensor_msgs std_msgs wtb_interfaces
   DEPENDS EIGEN3
 )
 
@@ -30,14 +30,18 @@ add_executable(controller_node
   src/controller_node.cpp
   src/tower_controller.cpp
   src/blade_controller.cpp
+  src/mission_status_wire.cpp
 )
 target_link_libraries(controller_node ${catkin_LIBRARIES})
+add_dependencies(controller_node ${catkin_EXPORTED_TARGETS})
 
 add_executable(inspection_mission_fsm_node
   src/inspection_mission_fsm_node.cpp
   src/mission_fsm.cpp
+  src/mission_status_wire.cpp
 )
 target_link_libraries(inspection_mission_fsm_node ${catkin_LIBRARIES})
+add_dependencies(inspection_mission_fsm_node ${catkin_EXPORTED_TARGETS})
 
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_control_math test/test_control_math.cpp)
@@ -51,6 +55,16 @@ if(CATKIN_ENABLE_TESTING)
   )
   if(TARGET test_mission_fsm)
     target_link_libraries(test_mission_fsm ${catkin_LIBRARIES})
+    add_dependencies(test_mission_fsm ${catkin_EXPORTED_TARGETS})
+  endif()
+
+  catkin_add_gtest(test_mission_status_wire
+    test/test_mission_status_wire.cpp
+    src/mission_status_wire.cpp
+  )
+  if(TARGET test_mission_status_wire)
+    target_link_libraries(test_mission_status_wire ${catkin_LIBRARIES})
+    add_dependencies(test_mission_status_wire ${catkin_EXPORTED_TARGETS})
   endif()
 endif()
 

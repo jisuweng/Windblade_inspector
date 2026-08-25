@@ -106,23 +106,11 @@ class ControllerConfig {
                                   target_reached_topic_,
                                   "/wtb/blade_inspection/target_reached_id");
     private_nh.param<std::string>("active_points_topic", active_points_topic_,
-                                  "/blade_inspection/active_point_pair");
+                                  "/wtb/blade_inspection/active_point_pair");
     private_nh.param<std::string>("active_speed_topic", active_speed_topic_,
                                   "/blade_inspection/active_speed");
-    private_nh.param<std::string>("fsm_epoch_topic", fsm_epoch_topic_,
-                                  "/wtb/climb/fsm_epoch");
-    private_nh.param<std::string>("current_blade_topic", current_blade_topic_,
-                                  "/wtb/blade_inspection/current_blade_id");
-    private_nh.param<std::string>("mission_state_topic", mission_state_topic_,
-                                  "/wtb/mission/state");
-    private_nh.param<std::string>("hub_state_topic", hub_state_topic_,
-                                  "/wtb/mission/hub_state");
-    private_nh.param<std::string>("blade_state_topic", blade_state_topic_,
-                                  "/wtb/mission/blade_state");
-    private_nh.param<std::string>("blade_segment_topic", blade_segment_topic_,
-                                  "/wtb/mission/blade_segment");
-    private_nh.param<std::string>("fault_reason_topic", fault_reason_topic_,
-                                  "/wtb/mission/fault_reason");
+    private_nh.param<std::string>("mission_status_topic", mission_status_topic_,
+                                  "/wtb/mission/status");
     private_nh.param<std::string>("reference_valid_topic",
                                   reference_valid_topic_,
                                   "/wtb/control/reference_valid");
@@ -227,13 +215,7 @@ class ControllerConfig {
   std::string target_reached_topic_;
   std::string active_points_topic_;
   std::string active_speed_topic_;
-  std::string fsm_epoch_topic_;
-  std::string current_blade_topic_;
-  std::string mission_state_topic_;
-  std::string hub_state_topic_;
-  std::string blade_state_topic_;
-  std::string blade_segment_topic_;
-  std::string fault_reason_topic_;
+  std::string mission_status_topic_;
   std::string reference_valid_topic_;
   std::string reference_epoch_topic_;
   std::string ready_topic_;

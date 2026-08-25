@@ -15,8 +15,6 @@ namespace wtb_control {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kVectorEpsilon = 1.0e-8;
-constexpr const char* kControlPointsNamespace = "standalone_control_points";
-constexpr const char* kFlightPointsNamespace = "standalone_flight_points";
 
 inline bool finiteScalar(const double value) { return std::isfinite(value); }
 

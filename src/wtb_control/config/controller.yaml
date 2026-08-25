@@ -8,6 +8,7 @@ inspection_mission_fsm_node:
   inspection_blade_count: 3
   fsm_state_topic: /wtb/climb/fsm_state
   fsm_epoch_topic: /wtb/climb/fsm_epoch
+  mission_status_topic: /wtb/mission/status
   reference_epoch_topic: /wtb/control/reference_epoch
   mission_state_topic: /wtb/mission/state
   hub_state_topic: /wtb/mission/hub_state
@@ -27,13 +28,8 @@ controller_node:
   odom_topic: /wtb/odom
   local_pose_topic: /iris_0/mavros/local_position/pose
   mavros_state_topic: /iris_0/mavros/state
-  fsm_epoch_topic: /wtb/climb/fsm_epoch
+  mission_status_topic: /wtb/mission/status
   reference_epoch_topic: /wtb/control/reference_epoch
-  mission_state_topic: /wtb/mission/state
-  hub_state_topic: /wtb/mission/hub_state
-  blade_state_topic: /wtb/mission/blade_state
-  blade_segment_topic: /wtb/mission/blade_segment
-  fault_reason_topic: /wtb/mission/fault_reason
 
   max_horizontal_speed: 0.8
   max_vertical_speed: 1.0
