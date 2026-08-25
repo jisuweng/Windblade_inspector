@@ -380,13 +380,15 @@ void MissionFsm::transitMission(const MissionState next,
   mission_entered_ = now;
   last_transition_reason_ = reason;
 
-  hub_state_ = HubState::INACTIVE;
-  blade_state_ = BladeState::INACTIVE;
-  blade_segment_ = BladeSegment::NONE;
-  if (next == MissionState::HUB_PROCESS) {
-    hub_state_ = HubState::WAIT_GEOMETRY;
-  } else if (next == MissionState::BLADE_INSPECTION) {
-    blade_state_ = BladeState::WAIT_READY;
+  if (next != MissionState::FINISHED && next != MissionState::ERROR) {
+    hub_state_ = HubState::INACTIVE;
+    blade_state_ = BladeState::INACTIVE;
+    blade_segment_ = BladeSegment::NONE;
+    if (next == MissionState::HUB_PROCESS) {
+      hub_state_ = HubState::WAIT_GEOMETRY;
+    } else if (next == MissionState::BLADE_INSPECTION) {
+      blade_state_ = BladeState::WAIT_READY;
+    }
   }
   synchronizeCompatibility(now);
 }

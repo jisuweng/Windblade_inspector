@@ -35,6 +35,7 @@ target_link_libraries(controller_node ${catkin_LIBRARIES})
 
 add_executable(inspection_mission_fsm_node
   src/inspection_mission_fsm_node.cpp
+  src/mission_fsm.cpp
 )
 target_link_libraries(inspection_mission_fsm_node ${catkin_LIBRARIES})
 
@@ -42,6 +43,14 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_control_math test/test_control_math.cpp)
   if(TARGET test_control_math)
     target_link_libraries(test_control_math ${catkin_LIBRARIES})
+  endif()
+
+  catkin_add_gtest(test_mission_fsm
+    test/test_mission_fsm.cpp
+    src/mission_fsm.cpp
+  )
+  if(TARGET test_mission_fsm)
+    target_link_libraries(test_mission_fsm ${catkin_LIBRARIES})
   endif()
 endif()
 

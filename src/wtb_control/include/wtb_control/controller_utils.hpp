@@ -56,6 +56,7 @@ inline bool sameIdentity(const std_msgs::Header& lhs,
 
 inline bool knownMissionState(const std::string& state) {
   static const std::unordered_set<std::string> states{
+      "INIT",                  "WAIT_READY",
       "TOWER_CLIMB",           "HUB_ESTIMATION_HOLD",
       "HUB_ALIGNMENT",         "HUB_DISTANCE_HOLD",
       "BLADE_WAIT_READY",      "BLADE_BBOX_BUILD",
