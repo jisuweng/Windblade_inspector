@@ -134,163 +134,11 @@ class ControllerNode : private wc::ControllerConfig {
       command_pub_.publish(zero);
       ros::WallDuration(0.02).sleep();
     }
-    closeDashboard();
   }
 
  private:
-  struct Reference {
-    Eigen::Vector3d velocity_map{Eigen::Vector3d::Zero()};
-    double desired_yaw_map{0.0};
-    bool has_yaw{false};
-    bool valid{false};
-    bool hard_hold{true};
-    double position_error{std::numeric_limits<double>::quiet_NaN()};
-    std::string source{"HOLD"};
-    std::string detail;
-  };
-
-  struct Plane {
-    Eigen::Vector3d centroid{Eigen::Vector3d::Zero()};
-    Eigen::Vector3d normal{Eigen::Vector3d::Zero()};
-    double distance{0.0};
-    std::size_t point_count{0};
-  };
-
-  void loadParameters() {
-    private_nh_.param("rate", control_rate_, 30.0);
-    private_nh_.param("stale_timeout", stale_timeout_, 1.0);
-    private_nh_.param("authority_hold_time", authority_hold_time_, 0.20);
-    private_nh_.param("status_period", status_period_, 0.20);
-    private_nh_.param("status_dashboard", status_dashboard_requested_, true);
-    private_nh_.param("map_to_output_yaw_deg", map_to_output_yaw_deg_, 0.0);
-    map_to_output_yaw_ = map_to_output_yaw_deg_ * kPi / 180.0;
-
-    private_nh_.param("max_horizontal_speed", max_horizontal_speed_, 0.8);
-    private_nh_.param("max_vertical_speed", max_vertical_speed_, 1.0);
-    private_nh_.param("max_linear_speed", max_linear_speed_, 1.2);
-    private_nh_.param("max_linear_acceleration", max_linear_acceleration_,
-                      1.5);
-    private_nh_.param("yaw_kp", yaw_kp_, 1.2);
-    private_nh_.param("max_yaw_rate", max_yaw_rate_, 0.6);
-    private_nh_.param("max_yaw_acceleration", max_yaw_acceleration_, 1.2);
-
-    private_nh_.param("require_mavros", require_mavros_, true);
-    private_nh_.param("require_offboard", require_offboard_, true);
-    private_nh_.param("require_armed", require_armed_, true);
-    private_nh_.param("auto_offboard", auto_offboard_, true);
-    private_nh_.param("auto_arm", auto_arm_, false);
-    private_nh_.param("prestream_duration", prestream_duration_, 1.0);
-    private_nh_.param("service_retry_period", service_retry_period_, 1.0);
-
-    private_nh_.param("front_plane_enabled", front_plane_enabled_, true);
-    private_nh_.param("front_min_range", front_min_range_, 2.0);
-    private_nh_.param("front_max_range", front_max_range_, 40.0);
-    private_nh_.param("front_half_width", front_half_width_, 6.0);
-    private_nh_.param("front_z_window", front_z_window_, 5.0);
-    private_nh_.param("front_nearest_slab", front_nearest_slab_, 1.2);
-    private_nh_.param("front_min_points", front_min_points_, 20);
-    private_nh_.param("front_min_normal_alignment",
-                      front_min_normal_alignment_, 0.45);
-    private_nh_.param("surface_distance", surface_distance_, 15.0);
-    private_nh_.param("distance_deadband", distance_deadband_, 0.25);
-    private_nh_.param("min_surface_distance", min_surface_distance_, 5.0);
-    private_nh_.param("tower_kp", tower_kp_, 0.35);
-    private_nh_.param("tower_ki", tower_ki_, 0.0);
-    private_nh_.param("tower_kd", tower_kd_, 0.08);
-    private_nh_.param("tower_integral_limit", tower_integral_limit_, 3.0);
-    private_nh_.param("x_hold_enabled", x_hold_enabled_, true);
-    private_nh_.param("x_hold_kp", x_hold_kp_, 0.25);
-    private_nh_.param("x_hold_deadband", x_hold_deadband_, 0.05);
-    private_nh_.param("max_x_hold_speed", max_x_hold_speed_, 0.25);
-    private_nh_.param("tangent_kp", tangent_kp_, 0.20);
-    private_nh_.param("ascend_speed", ascend_speed_, 1.0);
-
-    private_nh_.param("hub_position_kp", hub_position_kp_, 0.30);
-    private_nh_.param("hub_position_deadband", hub_position_deadband_, 0.20);
-    private_nh_.param("hub_arrival_yaw_tolerance_deg",
-                      hub_arrival_yaw_tolerance_deg_, 5.0);
-    hub_arrival_yaw_tolerance_ =
-        hub_arrival_yaw_tolerance_deg_ * kPi / 180.0;
-    private_nh_.param("hub_arrival_hold_time", hub_arrival_hold_time_, 0.50);
-    private_nh_.param("hub_ack_repeat_period", hub_ack_repeat_period_, 0.50);
-    private_nh_.param("target_confirmations", target_confirmations_, 3);
-    private_nh_.param("same_id_position_tolerance",
-                      same_id_position_tolerance_, 0.01);
-    private_nh_.param("same_id_yaw_tolerance_deg",
-                      same_id_yaw_tolerance_deg_, 0.10);
-
-    private_nh_.param("blade_position_kp", blade_position_kp_, 0.60);
-    private_nh_.param("blade_arrival_radius", blade_arrival_radius_, 0.30);
-    private_nh_.param("blade_yaw_offset_deg", blade_yaw_offset_deg_, 0.0);
-    blade_yaw_offset_ = blade_yaw_offset_deg_ * kPi / 180.0;
-    private_nh_.param("blade_points_timeout", blade_points_timeout_, 1.0);
-    private_nh_.param("blade_max_target_distance",
-                      blade_max_target_distance_, 25.0);
-
-    private_nh_.param<std::string>("command_topic", command_topic_,
-                                   "/xtdrone/iris_0/cmd_vel_enu");
-    private_nh_.param<std::string>("odom_topic", odom_topic_, "/wtb/odom");
-    private_nh_.param<std::string>(
-        "local_pose_topic", local_pose_topic_,
-        "/iris_0/mavros/local_position/pose");
-    private_nh_.param<std::string>("mavros_state_topic", mavros_state_topic_,
-                                   "/iris_0/mavros/state");
-    private_nh_.param<std::string>(
-        "tower_reference_topic", tower_reference_topic_,
-        "/wtb/tower_profile/reference");
-    private_nh_.param<std::string>("front_cloud_topic", front_cloud_topic_,
-                                   "/wtb/current_cloud_world");
-    private_nh_.param<std::string>(
-        "target_pose_topic", target_pose_topic_,
-        "/wtb/blade_inspection/target_pose");
-    private_nh_.param<std::string>(
-        "target_identity_topic", target_identity_topic_,
-        "/wtb/blade_inspection/target_identity");
-    private_nh_.param<std::string>(
-        "target_ready_topic", target_ready_topic_,
-        "/wtb/blade_inspection/target_ready");
-    private_nh_.param<std::string>(
-        "target_reached_topic", target_reached_topic_,
-        "/wtb/blade_inspection/target_reached_id");
-    private_nh_.param<std::string>(
-        "active_points_topic", active_points_topic_,
-        "/blade_inspection/active_point_pair");
-    private_nh_.param<std::string>("active_speed_topic", active_speed_topic_,
-                                   "/blade_inspection/active_speed");
-    private_nh_.param<std::string>("fsm_epoch_topic", fsm_epoch_topic_,
-                                   "/wtb/climb/fsm_epoch");
-    private_nh_.param<std::string>(
-        "current_blade_topic", current_blade_topic_,
-        "/wtb/blade_inspection/current_blade_id");
-    private_nh_.param<std::string>("reference_valid_topic",
-                                   reference_valid_topic_,
-                                   "/wtb/control/reference_valid");
-    private_nh_.param<std::string>("reference_epoch_topic",
-                                   reference_epoch_topic_,
-                                   "/wtb/control/reference_epoch");
-    private_nh_.param<std::string>("ready_topic", ready_topic_,
-                                   "/wtb/blade_inspection/px4_ready");
-    private_nh_.param<std::string>("status_topic", status_topic_,
-                                   "/wtb/control/status");
-    private_nh_.param<std::string>("fault_topic", fault_topic_,
-                                   "/wtb/blade_inspection/fault");
-    private_nh_.param<std::string>("set_mode_service", set_mode_service_,
-                                   "/iris_0/mavros/set_mode");
-    private_nh_.param<std::string>("arm_service", arm_service_,
-                                   "/iris_0/mavros/cmd/arming");
-
-    control_rate_ = std::max(1.0, control_rate_);
-    stale_timeout_ = std::max(0.05, stale_timeout_);
-    authority_hold_time_ = std::max(0.0, authority_hold_time_);
-    max_horizontal_speed_ = std::abs(max_horizontal_speed_);
-    max_vertical_speed_ = std::abs(max_vertical_speed_);
-    max_linear_speed_ = std::abs(max_linear_speed_);
-    max_linear_acceleration_ = std::abs(max_linear_acceleration_);
-    max_yaw_rate_ = std::abs(max_yaw_rate_);
-    max_yaw_acceleration_ = std::abs(max_yaw_acceleration_);
-    target_confirmations_ = std::max(1, target_confirmations_);
-    front_min_points_ = std::max(3, front_min_points_);
-  }
+  using Reference = wc::ControlReference;
+  using Plane = wc::FrontPlane;
 
   void odomCallback(const nav_msgs::Odometry::ConstPtr& message) {
     const Eigen::Vector3d position = pointVector(message->pose.pose.position);
@@ -1062,147 +910,41 @@ class ControllerNode : private wc::ControllerConfig {
     std_msgs::String message;
     message.data = stream.str();
     status_pub_.publish(message);
-    if (dashboard_enabled_) {
-      renderDashboardLocked(phase, detail, now, reference);
+    if (dashboard_.enabled()) {
+      dashboard_.render(dashboardSnapshotLocked(phase, detail, now, reference));
     } else {
       ROS_INFO_STREAM_THROTTLE(1.0, "[CONTROLLER_CPP] " << phase << " "
                                                                  << detail);
     }
   }
 
-  void initializeDashboard() {
-    if (!status_dashboard_requested_) {
-      return;
+  wc::DashboardSnapshot dashboardSnapshotLocked(
+      const std::string& phase, const std::string& detail,
+      const ros::Time& now, const Reference* reference) const {
+    wc::DashboardSnapshot snapshot;
+    snapshot.odom_online = odomFreshLocked(now);
+    snapshot.mavros_online = have_mavros_state_ && mavros_state_.connected;
+    snapshot.armed = mavros_state_.armed;
+    snapshot.have_mavros_state = have_mavros_state_;
+    snapshot.have_epoch = have_epoch_;
+    if (have_odom_) {
+      snapshot.position = odom_position_;
+      snapshot.yaw = odom_yaw_;
     }
-    dashboard_fd_ = ::open("/dev/tty", O_WRONLY | O_CLOEXEC);
-    if (dashboard_fd_ < 0 || !::isatty(dashboard_fd_)) {
-      if (dashboard_fd_ >= 0) {
-        ::close(dashboard_fd_);
-        dashboard_fd_ = -1;
-      }
-      return;
-    }
-    dashboard_enabled_ = true;
-  }
-
-  void closeDashboard() {
-    if (dashboard_fd_ < 0) {
-      return;
-    }
-    const std::string finish = "\033[0m\n";
-    (void)::write(dashboard_fd_, finish.data(), finish.size());
-    ::close(dashboard_fd_);
-    dashboard_fd_ = -1;
-    dashboard_enabled_ = false;
-  }
-
-  int dashboardColumns() const {
-    struct winsize size {};
-    if (dashboard_fd_ >= 0 &&
-        ::ioctl(dashboard_fd_, TIOCGWINSZ, &size) == 0 && size.ws_col > 0) {
-      return std::max(76, std::min(132, static_cast<int>(size.ws_col)));
-    }
-    return 104;
-  }
-
-  static std::string dashboardNumber(const double value,
-                                     const int precision = 3) {
-    if (!finiteScalar(value)) {
-      return "--";
-    }
-    std::ostringstream stream;
-    stream << std::fixed << std::setprecision(precision) << value;
-    return stream.str();
-  }
-
-  static std::string dashboardClip(const std::string& text,
-                                   const std::size_t width) {
-    if (text.size() <= width) {
-      return text;
-    }
-    if (width <= 3) {
-      return text.substr(0, width);
-    }
-    return text.substr(0, width - 3) + "...";
-  }
-
-  void renderDashboardLocked(const std::string& phase,
-                             const std::string& detail,
-                             const ros::Time& now,
-                             const Reference* reference) {
-    if (!dashboard_enabled_ || dashboard_fd_ < 0) {
-      return;
-    }
-    const int columns = dashboardColumns();
-    const std::size_t inner = static_cast<std::size_t>(columns - 2);
-    std::vector<std::string> lines;
-    auto row = [&lines, inner](const std::string& raw) {
-      const std::string content = dashboardClip(raw, inner);
-      lines.emplace_back("|" + content +
-                         std::string(inner - content.size(), ' ') + "|");
-    };
-    auto separator = [&lines, inner]() {
-      lines.emplace_back("+" + std::string(inner, '-') + "+");
-    };
-
-    const bool odom_online = odomFreshLocked(now);
-    const bool mavros_online = have_mavros_state_ && mavros_state_.connected;
-    const std::string source = reference == nullptr ? "--" : reference->source;
-    const double error = reference == nullptr
-                             ? std::numeric_limits<double>::quiet_NaN()
-                             : reference->position_error;
-
-    separator();
-    row("WTB CONTROLLER  /  LIVE STATUS");
-    separator();
-    row("ODOM: " + std::string(odom_online ? "ONLINE" : "WAITING") +
-        "    MAVROS: " + (mavros_online ? "ONLINE" : "WAITING") +
-        "    MODE: " +
-        (have_mavros_state_ ? mavros_state_.mode : std::string("--")) +
-        "    ARMED: " +
-        (have_mavros_state_ ? (mavros_state_.armed ? "YES" : "NO") : "--"));
-    row("POSITION  X: " +
-        dashboardNumber(have_odom_ ? odom_position_.x()
-                                   : std::numeric_limits<double>::quiet_NaN()) +
-        "    Y: " +
-        dashboardNumber(have_odom_ ? odom_position_.y()
-                                   : std::numeric_limits<double>::quiet_NaN()) +
-        "    Z: " +
-        dashboardNumber(have_odom_ ? odom_position_.z()
-                                   : std::numeric_limits<double>::quiet_NaN()) +
-        "    YAW: " +
-        dashboardNumber(have_odom_ ? odom_yaw_
-                                   : std::numeric_limits<double>::quiet_NaN()));
-    row("COMMAND   X: " + dashboardNumber(last_command_linear_.x()) +
-        "    Y: " + dashboardNumber(last_command_linear_.y()) +
-        "    Z: " + dashboardNumber(last_command_linear_.z()) +
-        "    YAW_RATE: " + dashboardNumber(last_command_yaw_rate_));
-    separator();
-    row("MISSION: " + (have_epoch_ ? mission_state_ : std::string("--")) +
-        "    BLADE: " + std::to_string(current_blade_id_) +
-        "    EPOCH: " +
-        (have_epoch_ ? std::to_string(epoch_) : std::string("--")));
-    row("PHASE: " + phase + "    CONTROL: " + source +
-        "    ERROR: " + dashboardNumber(error));
-    row("DETAIL: " + detail);
-    separator();
-    row("OUTPUT: " + command_topic_);
-    row("Ctrl-C to stop; safety HOLD publishes zero velocity.");
-    separator();
-
-    std::ostringstream output;
-    output << "\033[H\033[2J";
-    for (const std::string& line : lines) {
-      output << line << '\n';
-    }
-    const std::string rendered = output.str();
-    const ssize_t written =
-        ::write(dashboard_fd_, rendered.data(), rendered.size());
-    if (written < 0) {
-      ::close(dashboard_fd_);
-      dashboard_fd_ = -1;
-      dashboard_enabled_ = false;
-    }
+    snapshot.command = last_command_linear_;
+    snapshot.yaw_rate = last_command_yaw_rate_;
+    snapshot.error = reference == nullptr
+                         ? std::numeric_limits<double>::quiet_NaN()
+                         : reference->position_error;
+    snapshot.blade_id = current_blade_id_;
+    snapshot.epoch = epoch_;
+    snapshot.mode = have_mavros_state_ ? mavros_state_.mode : "--";
+    snapshot.mission = have_epoch_ ? mission_state_ : "--";
+    snapshot.phase = phase;
+    snapshot.source = reference == nullptr ? "--" : reference->source;
+    snapshot.detail = detail;
+    snapshot.output_topic = command_topic_;
+    return snapshot;
   }
 
   bool serviceRequestDueLocked(const ros::Time& now) {
