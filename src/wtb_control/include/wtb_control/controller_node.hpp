@@ -16,12 +16,13 @@
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
 #include <std_msgs/Int32.h>
+#include <std_msgs/String.h>
 #include <visualization_msgs/MarkerArray.h>
 
 #include "wtb_control/controller_config.hpp"
 #include "wtb_control/controller_types.hpp"
 #include "wtb_control/pid.hpp"
-#include "wtb_control/terminal_dashboard.hpp"
+#include "wtb_control/terminal_visualizer.hpp"
 
 namespace wtb_control {
 
@@ -40,6 +41,11 @@ class ControllerNode : private ControllerConfig {
   void mavrosStateCallback(const mavros_msgs::State::ConstPtr& message);
   void fsmEpochCallback(const std_msgs::Header::ConstPtr& message);
   void bladeIdCallback(const std_msgs::Int32::ConstPtr& message);
+  void missionStateCallback(const std_msgs::String::ConstPtr& message);
+  void hubStateCallback(const std_msgs::String::ConstPtr& message);
+  void bladeStateCallback(const std_msgs::String::ConstPtr& message);
+  void bladeSegmentCallback(const std_msgs::String::ConstPtr& message);
+  void faultReasonCallback(const std_msgs::String::ConstPtr& message);
   bool ageFresh(const ros::Time& now, const ros::Time& received,
                 double timeout) const;
   bool odomFreshLocked(const ros::Time& now) const;
@@ -93,7 +99,7 @@ class ControllerNode : private ControllerConfig {
   ros::NodeHandle private_nh_;
   std::mutex mutex_;
 
-  TerminalDashboard dashboard_;
+  TerminalVisualizer dashboard_;
 
   bool have_odom_{false};
   Eigen::Vector3d odom_position_{Eigen::Vector3d::Zero()};
@@ -160,6 +166,11 @@ class ControllerNode : private ControllerConfig {
   std::string authority_phase_{"WAITING"};
   ros::Time authority_phase_started_;
   int current_blade_id_{1};
+  std::string hierarchy_mission_state_{"--"};
+  std::string hierarchy_hub_state_{"--"};
+  std::string hierarchy_blade_state_{"--"};
+  std::string hierarchy_blade_segment_{"--"};
+  std::string hierarchy_fault_reason_{"--"};
 
   Eigen::Vector3d last_command_linear_{Eigen::Vector3d::Zero()};
   double last_command_yaw_rate_{0.0};
@@ -186,6 +197,11 @@ class ControllerNode : private ControllerConfig {
   ros::Subscriber active_speed_sub_;
   ros::Subscriber fsm_epoch_sub_;
   ros::Subscriber blade_id_sub_;
+  ros::Subscriber mission_state_sub_;
+  ros::Subscriber hub_state_sub_;
+  ros::Subscriber blade_state_sub_;
+  ros::Subscriber blade_segment_sub_;
+  ros::Subscriber fault_reason_sub_;
   ros::ServiceClient set_mode_client_;
   ros::ServiceClient arm_client_;
   ros::Timer timer_;

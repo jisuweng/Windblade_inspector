@@ -3,6 +3,7 @@ inspection_mission_fsm_node:
   stale_timeout: 1.0
   reference_epoch_grace: 0.5
   stage_completion_max_age: 2.0
+  status_dashboard: true
   startup_requires_odom: true
   inspection_blade_count: 3
   fsm_state_topic: /wtb/climb/fsm_state
@@ -28,6 +29,11 @@ controller_node:
   mavros_state_topic: /iris_0/mavros/state
   fsm_epoch_topic: /wtb/climb/fsm_epoch
   reference_epoch_topic: /wtb/control/reference_epoch
+  mission_state_topic: /wtb/mission/state
+  hub_state_topic: /wtb/mission/hub_state
+  blade_state_topic: /wtb/mission/blade_state
+  blade_segment_topic: /wtb/mission/blade_segment
+  fault_reason_topic: /wtb/mission/fault_reason
 
   max_horizontal_speed: 0.8
   max_vertical_speed: 1.0

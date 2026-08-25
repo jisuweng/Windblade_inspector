@@ -56,6 +56,16 @@ ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
       fsm_epoch_topic_, 1, &ControllerNode::fsmEpochCallback, this);
   blade_id_sub_ = nh_.subscribe(
       current_blade_topic_, 1, &ControllerNode::bladeIdCallback, this);
+  mission_state_sub_ = nh_.subscribe(
+      mission_state_topic_, 1, &ControllerNode::missionStateCallback, this);
+  hub_state_sub_ = nh_.subscribe(
+      hub_state_topic_, 1, &ControllerNode::hubStateCallback, this);
+  blade_state_sub_ = nh_.subscribe(
+      blade_state_topic_, 1, &ControllerNode::bladeStateCallback, this);
+  blade_segment_sub_ = nh_.subscribe(
+      blade_segment_topic_, 1, &ControllerNode::bladeSegmentCallback, this);
+  fault_reason_sub_ = nh_.subscribe(
+      fault_reason_topic_, 1, &ControllerNode::faultReasonCallback, this);
 
   set_mode_client_ =
       nh_.serviceClient<mavros_msgs::SetMode>(set_mode_service_);
@@ -74,8 +84,10 @@ ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
   watchdog_timer_ = nh_.createWallTimer(
       ros::WallDuration(0.1), &ControllerNode::watchdogCallback, this);
 
-  ROS_INFO_STREAM("[CONTROLLER_CPP] started; sole motion output="
-                  << command_topic_ << " rate=" << control_rate_ << "Hz");
+  if (!dashboard_.enabled()) {
+    ROS_INFO_STREAM("[CONTROLLER_CPP] started; sole motion output="
+                    << command_topic_ << " rate=" << control_rate_ << "Hz");
+  }
 }
 
 ControllerNode::~ControllerNode() {
@@ -163,14 +175,46 @@ void ControllerNode::fsmEpochCallback(
     have_side_unit_ = false;
     have_x_reference_ = false;
   }
-  ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
-                  << " state=" << mission_state_ << " -> PREPARE_HOLD");
+  if (!dashboard_.enabled()) {
+    ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
+                    << " state=" << mission_state_ << " -> PREPARE_HOLD");
+  }
 }
 
 void ControllerNode::bladeIdCallback(
     const std_msgs::Int32::ConstPtr& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   current_blade_id_ = message->data;
+}
+
+void ControllerNode::missionStateCallback(
+    const std_msgs::String::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  hierarchy_mission_state_ = message->data;
+}
+
+void ControllerNode::hubStateCallback(
+    const std_msgs::String::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  hierarchy_hub_state_ = message->data;
+}
+
+void ControllerNode::bladeStateCallback(
+    const std_msgs::String::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  hierarchy_blade_state_ = message->data;
+}
+
+void ControllerNode::bladeSegmentCallback(
+    const std_msgs::String::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  hierarchy_blade_segment_ = message->data;
+}
+
+void ControllerNode::faultReasonCallback(
+    const std_msgs::String::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  hierarchy_fault_reason_ = message->data;
 }
 
 bool ControllerNode::ageFresh(const ros::Time& now,
@@ -341,7 +385,12 @@ DashboardSnapshot ControllerNode::dashboardSnapshotLocked(
   snapshot.blade_id = current_blade_id_;
   snapshot.epoch = epoch_;
   snapshot.mode = have_mavros_state_ ? mavros_state_.mode : "--";
-  snapshot.mission = have_epoch_ ? mission_state_ : "--";
+  snapshot.compatibility_state = have_epoch_ ? mission_state_ : "--";
+  snapshot.mission_state = hierarchy_mission_state_;
+  snapshot.hub_state = hierarchy_hub_state_;
+  snapshot.blade_state = hierarchy_blade_state_;
+  snapshot.blade_segment = hierarchy_blade_segment_;
+  snapshot.fault_reason = hierarchy_fault_reason_;
   snapshot.phase = phase;
   snapshot.source = reference == nullptr ? "--" : reference->source;
   snapshot.detail = detail;

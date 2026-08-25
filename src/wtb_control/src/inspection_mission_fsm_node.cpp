@@ -17,6 +17,7 @@
 
 #include "wtb_control/controller_utils.hpp"
 #include "wtb_control/mission_fsm.hpp"
+#include "wtb_control/terminal_visualizer.hpp"
 
 namespace wtb_control {
 namespace {
@@ -50,18 +51,25 @@ bool validPoseArray(const geometry_msgs::PoseArray& message,
 class InspectionMissionFsmNode {
  public:
   InspectionMissionFsmNode() : nh_(), private_nh_("~") {
+    loadParameters();
+    status_dashboard_active_ =
+        terminalVisualizationAvailable(status_dashboard_requested_);
     if (!ros::Time::isValid()) {
-      ROS_INFO("[MISSION_FSM_CPP] waiting for valid simulation time");
+      if (!status_dashboard_active_) {
+        ROS_INFO("[MISSION_FSM_CPP] waiting for valid simulation time");
+      }
       ros::Time::waitForValid();
     }
-    loadParameters();
     initializeRosInterfaces();
 
     mission_fsm_.reset(inspection_blade_count_, ros::Time::now());
     publishStateLocked(mission_fsm_.snapshot());
     timer_ = nh_.createTimer(ros::Duration(1.0 / rate_hz_),
                              &InspectionMissionFsmNode::timerCallback, this);
-    ROS_INFO("[MISSION_FSM_CPP] hierarchical FSM started; no motion publisher");
+    if (!status_dashboard_active_) {
+      ROS_INFO(
+          "[MISSION_FSM_CPP] hierarchical FSM started; no motion publisher");
+    }
   }
 
  private:
@@ -71,6 +79,7 @@ class InspectionMissionFsmNode {
     private_nh_.param("reference_epoch_grace", reference_epoch_grace_, 0.5);
     private_nh_.param("stage_completion_max_age", stage_completion_max_age_,
                       2.0);
+    private_nh_.param("status_dashboard", status_dashboard_requested_, true);
     private_nh_.param("startup_requires_odom", startup_requires_odom_, true);
     private_nh_.param("inspection_blade_count", inspection_blade_count_, 3);
     rate_hz_ = std::max(1.0, rate_hz_);
@@ -441,17 +450,19 @@ class InspectionMissionFsmNode {
       return;
     }
     publishStateLocked(after);
-    if (result.compatibility_changed) {
-      ROS_WARN_STREAM("[MISSION_FSM_CPP] " << before.compatibility_state
-                      << " -> " << after.compatibility_state << " ("
-                      << result.reason << ")");
+    if (!status_dashboard_active_) {
+      if (result.compatibility_changed) {
+        ROS_WARN_STREAM("[MISSION_FSM_CPP] " << before.compatibility_state
+                        << " -> " << after.compatibility_state << " ("
+                        << result.reason << ")");
+      }
+      ROS_INFO_STREAM("[MISSION_FSM_CPP] mission="
+                      << toString(after.mission_state)
+                      << " hub=" << toString(after.hub_state)
+                      << " blade=" << toString(after.blade_state)
+                      << " segment=" << toString(after.blade_segment)
+                      << " blade_id=" << after.current_blade_id);
     }
-    ROS_INFO_STREAM("[MISSION_FSM_CPP] mission="
-                    << toString(after.mission_state)
-                    << " hub=" << toString(after.hub_state)
-                    << " blade=" << toString(after.blade_state)
-                    << " segment=" << toString(after.blade_segment)
-                    << " blade_id=" << after.current_blade_id);
   }
 
   ros::NodeHandle nh_;
@@ -463,6 +474,8 @@ class InspectionMissionFsmNode {
   double stale_timeout_{1.0};
   double reference_epoch_grace_{0.5};
   double stage_completion_max_age_{2.0};
+  bool status_dashboard_requested_{true};
+  bool status_dashboard_active_{false};
   bool startup_requires_odom_{true};
   int inspection_blade_count_{3};
 

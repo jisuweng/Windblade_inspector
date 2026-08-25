@@ -17,7 +17,7 @@ FSM 内部采用两级结构：`MissionState` 只表达 `INIT → WAIT_READY →
 
 控制器在每次 epoch 切换时先进入 `PREPARE_HOLD`，随后才接受当前 epoch 的参考；里程计、塔筒参考、轮毂目标或叶片活动点超时后立即发布零速度。线速度、加速度、坐标旋转、yaw-rate 和 PX4 门禁在唯一出口统一处理。
 
-交互终端默认显示实时刷新表格；无终端或输出被重定向时自动保留逐行 ROS 日志。可将 `controller_node/status_dashboard` 设为 `false` 关闭表格。
+交互终端默认由 controller 独占显示一张实时刷新表格，同时汇总 Mission、Hub、Blade、Segment、故障、飞行器状态和最终控制量。FSM 在表格可用时不再输出普通状态 INFO 行，避免覆盖表格；无终端或输出被重定向时自动恢复逐行 ROS 日志。可将两个节点的 `status_dashboard` 都设为 `false` 关闭表格模式。终端绘制实现在 `terminal_visualizer.hpp`。
 
 ```bash
 source devel/setup.bash

@@ -113,6 +113,16 @@ class ControllerConfig {
                                   "/wtb/climb/fsm_epoch");
     private_nh.param<std::string>("current_blade_topic", current_blade_topic_,
                                   "/wtb/blade_inspection/current_blade_id");
+    private_nh.param<std::string>("mission_state_topic", mission_state_topic_,
+                                  "/wtb/mission/state");
+    private_nh.param<std::string>("hub_state_topic", hub_state_topic_,
+                                  "/wtb/mission/hub_state");
+    private_nh.param<std::string>("blade_state_topic", blade_state_topic_,
+                                  "/wtb/mission/blade_state");
+    private_nh.param<std::string>("blade_segment_topic", blade_segment_topic_,
+                                  "/wtb/mission/blade_segment");
+    private_nh.param<std::string>("fault_reason_topic", fault_reason_topic_,
+                                  "/wtb/mission/fault_reason");
     private_nh.param<std::string>("reference_valid_topic",
                                   reference_valid_topic_,
                                   "/wtb/control/reference_valid");
@@ -219,6 +229,11 @@ class ControllerConfig {
   std::string active_speed_topic_;
   std::string fsm_epoch_topic_;
   std::string current_blade_topic_;
+  std::string mission_state_topic_;
+  std::string hub_state_topic_;
+  std::string blade_state_topic_;
+  std::string blade_segment_topic_;
+  std::string fault_reason_topic_;
   std::string reference_valid_topic_;
   std::string reference_epoch_topic_;
   std::string ready_topic_;

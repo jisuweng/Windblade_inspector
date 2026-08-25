@@ -16,6 +16,39 @@
 
 namespace wtb_control {
 
+inline int openTerminalDescriptor() {
+  int descriptor = ::open("/dev/tty", O_WRONLY | O_CLOEXEC);
+  if (descriptor >= 0 && ::isatty(descriptor)) {
+    return descriptor;
+  }
+  if (descriptor >= 0) {
+    ::close(descriptor);
+  }
+
+  const std::string parent_stdout =
+      "/proc/" + std::to_string(::getppid()) + "/fd/1";
+  descriptor = ::open(parent_stdout.c_str(), O_WRONLY | O_CLOEXEC);
+  if (descriptor >= 0 && ::isatty(descriptor)) {
+    return descriptor;
+  }
+  if (descriptor >= 0) {
+    ::close(descriptor);
+  }
+  return -1;
+}
+
+inline bool terminalVisualizationAvailable(const bool requested) {
+  if (!requested) {
+    return false;
+  }
+  const int descriptor = openTerminalDescriptor();
+  if (descriptor < 0) {
+    return false;
+  }
+  ::close(descriptor);
+  return true;
+}
+
 struct DashboardSnapshot {
   bool odom_online{false};
   bool mavros_online{false};
@@ -55,10 +88,7 @@ class TerminalVisualizer {
     if (!requested || file_descriptor_ >= 0) {
       return;
     }
-    file_descriptor_ = ::open("/dev/tty", O_WRONLY | O_CLOEXEC);
-    if (file_descriptor_ < 0 || !::isatty(file_descriptor_)) {
-      close();
-    }
+    file_descriptor_ = openTerminalDescriptor();
   }
 
   bool enabled() const { return file_descriptor_ >= 0; }
