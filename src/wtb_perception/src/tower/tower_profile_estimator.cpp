@@ -124,7 +124,10 @@ std::vector<double> TowerProfileEstimator::monotoneNonincreasing(
 
 bool TowerProfileEstimator::radialPeak(const std::vector<double>& radii,
                                        const std::vector<double>& angles,
-                                       Peak* peak) const {
+                                       double predicted, double search_width,
+                                       int min_points, double min_angle_deg,
+                                       double distance_threshold,
+                                       RadialPeakResult* peak) const {
   if (peak == nullptr || radii.size() != angles.size()) {
     return false;
   }
@@ -134,12 +137,14 @@ bool TowerProfileEstimator::radialPeak(const std::vector<double>& radii,
   valid_angles.reserve(angles.size());
   for (std::size_t i = 0U; i < radii.size(); ++i) {
     if (std::isfinite(radii[i]) && radii[i] >= config_.radius_min &&
-        radii[i] <= config_.radius_max) {
+        radii[i] <= config_.radius_max &&
+        (!std::isfinite(predicted) || !std::isfinite(search_width) ||
+         std::abs(radii[i] - predicted) <= search_width)) {
       valid_radii.push_back(radii[i]);
       valid_angles.push_back(angles[i]);
     }
   }
-  if (valid_radii.size() < static_cast<std::size_t>(config_.min_points_per_bin)) {
+  if (valid_radii.size() < static_cast<std::size_t>(min_points)) {
     return false;
   }
 
@@ -167,24 +172,24 @@ bool TowerProfileEstimator::radialPeak(const std::vector<double>& radii,
   });
 
   bool found = false;
-  Peak best;
+  RadialPeakResult best;
   const std::size_t candidate_count = std::min<std::size_t>(5U, order.size());
   for (std::size_t candidate_index = 0U; candidate_index < candidate_count;
        ++candidate_index) {
     const int histogram_index = order[candidate_index];
     if (counts[static_cast<std::size_t>(histogram_index)] <
-        config_.min_points_per_bin) {
+        min_points) {
       break;
     }
     const double histogram_peak =
         config_.radius_min + (static_cast<double>(histogram_index) + 0.5) * width;
     std::vector<double> near_peak;
     for (double radius : valid_radii) {
-      if (std::abs(radius - histogram_peak) <= config_.fit_distance_threshold) {
+      if (std::abs(radius - histogram_peak) <= distance_threshold) {
         near_peak.push_back(radius);
       }
     }
-    if (near_peak.size() < static_cast<std::size_t>(config_.min_points_per_bin)) {
+    if (near_peak.size() < static_cast<std::size_t>(min_points)) {
       continue;
     }
     const double refined_radius = median(near_peak);
@@ -192,21 +197,23 @@ bool TowerProfileEstimator::radialPeak(const std::vector<double>& radii,
     std::vector<double> residuals;
     for (std::size_t i = 0U; i < valid_radii.size(); ++i) {
       const double residual = std::abs(valid_radii[i] - refined_radius);
-      if (residual <= config_.fit_distance_threshold) {
+      if (residual <= distance_threshold) {
         inlier_angles.push_back(valid_angles[i]);
         residuals.push_back(residual);
       }
     }
     const double coverage_deg = circularCoverage(inlier_angles) * 180.0 / kPi;
-    if (coverage_deg < config_.min_bootstrap_angle_deg) {
+    if (coverage_deg < min_angle_deg) {
       continue;
     }
-    Peak current;
+    RadialPeakResult current;
     current.radius = refined_radius;
     current.support = static_cast<int>(residuals.size());
     current.coverage_deg = coverage_deg;
     current.mad = median(residuals);
-    current.score = current.support - 5.0 * current.mad;
+    const double distance_penalty =
+        std::isfinite(predicted) ? std::abs(refined_radius - predicted) : 0.0;
+    current.score = current.support - 10.0 * distance_penalty - 5.0 * current.mad;
     if (!found || current.score > best.score) {
       best = current;
       found = true;
@@ -245,8 +252,12 @@ bool TowerProfileEstimator::profileForCenter(
       radii.push_back(delta.norm());
       angles.push_back(std::atan2(delta.y(), delta.x()));
     }
-    Peak peak;
-    if (radialPeak(radii, angles, &peak)) {
+    RadialPeakResult peak;
+    if (radialPeak(radii, angles, std::numeric_limits<double>::quiet_NaN(),
+                   std::numeric_limits<double>::quiet_NaN(),
+                   config_.min_points_per_bin,
+                   config_.min_bootstrap_angle_deg,
+                   config_.fit_distance_threshold, &peak)) {
       candidates.push_back({group.first, peak.radius, peak.support});
     }
   }

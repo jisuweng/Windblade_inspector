@@ -29,8 +29,28 @@ struct TowerProfileConfig {
   int ransac_iterations = 300;
 
   double tracking_lookahead = 3.0;
+  double tracking_search_width = 0.40;
+  double tracking_distance_threshold = 0.18;
+  int tracking_min_points = 8;
+  double tracking_min_angle_deg = 12.0;
+  double tracking_alpha = 0.25;
   double max_taper_per_meter = 0.04;
+  double max_radius_increase = 0.06;
   int max_predicted_bins = 4;
+
+  double occlusion_monitor_z_window = 3.0;
+  double occlusion_shell_width = 0.25;
+  double occlusion_outer_margin = 0.30;
+  double occlusion_max_radial_offset = 3.0;
+  int occlusion_min_outer_points = 30;
+  double occlusion_min_outer_fraction = 0.55;
+  int occlusion_min_supported_bins = 4;
+  int occlusion_min_missing_bins = 2;
+  double occlusion_radius_jump = 0.35;
+  int occlusion_min_jump_bins = 2;
+  int occlusion_required_signals = 2;
+  int occlusion_consecutive_frames = 5;
+  double occlusion_guidance_lookahead = 4.0;
 };
 
 struct RadiusEstimate {

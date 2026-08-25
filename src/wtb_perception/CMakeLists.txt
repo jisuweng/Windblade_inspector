@@ -39,6 +39,7 @@ add_library(wtb_perception_core
   src/fermat_hub_refinement.cpp
   src/blade_rest_angle_estimator.cpp
   src/tower/tower_profile_estimator.cpp
+  src/tower/tower_profile_tracker.cpp
 )
 target_link_libraries(wtb_perception_core ${catkin_LIBRARIES})
 

@@ -19,6 +19,14 @@ class TowerProfileEstimator {
  public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
+  struct RadialPeakResult {
+    double score = 0.0;
+    double radius = 0.0;
+    int support = 0;
+    double coverage_deg = 0.0;
+    double mad = 0.0;
+  };
+
   explicit TowerProfileEstimator(const TowerProfileConfig& config,
                                  std::uint32_t random_seed = 7U);
 
@@ -33,15 +41,12 @@ class TowerProfileEstimator {
   static std::vector<double> monotoneNonincreasing(
       const std::vector<double>& values, const std::vector<double>& weights);
 
- private:
-  struct Peak {
-    double score = 0.0;
-    double radius = 0.0;
-    int support = 0;
-    double coverage_deg = 0.0;
-    double mad = 0.0;
-  };
+  bool radialPeak(const std::vector<double>& radii,
+                  const std::vector<double>& angles, double predicted,
+                  double search_width, int min_points, double min_angle_deg,
+                  double distance_threshold, RadialPeakResult* peak) const;
 
+ private:
   struct ProfileCandidate {
     double score = 0.0;
     std::map<int, double> radii;
@@ -49,8 +54,6 @@ class TowerProfileEstimator {
     double fit_mad = 0.0;
   };
 
-  bool radialPeak(const std::vector<double>& radii,
-                  const std::vector<double>& angles, Peak* peak) const;
   bool profileForCenter(const PointVector& points, double origin_z,
                         const Eigen::Vector2d& center,
                         ProfileCandidate* candidate) const;
