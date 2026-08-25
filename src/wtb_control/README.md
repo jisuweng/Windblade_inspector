@@ -15,3 +15,5 @@ roslaunch wtb_control controller.launch
 ```
 
 运行新节点时不要同时启动 `tower_profile_velocity_climb.py`、`blade_flight_point_px4_controller.py` 或其他 `/xtdrone/iris_0/cmd_vel_enu` 发布器。原 Python 文件保留为旧链路与对照实现。
+
+主要代码按功能拆分：`controller_node.cpp` 保留 ROS 接口和控制流程；`controller_config.hpp` 管理参数；`controller_utils.hpp` 管理状态与几何校验；`controller_types.hpp` 保存控制数据类型；`pid.hpp` 和 `terminal_dashboard.hpp` 分别负责 PID 与终端表格。
