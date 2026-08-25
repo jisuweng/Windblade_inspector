@@ -7,10 +7,12 @@ inspection_mission_fsm_node:
   fsm_epoch_topic: /wtb/climb/fsm_epoch
   reference_epoch_topic: /wtb/control/reference_epoch
 
-unified_velocity_controller_node:
+controller_node:
   rate: 30.0
   stale_timeout: 1.0
   authority_hold_time: 0.20
+  status_period: 0.20
+  status_dashboard: true
   map_to_output_yaw_deg: 0.0
 
   command_topic: /xtdrone/iris_0/cmd_vel_enu

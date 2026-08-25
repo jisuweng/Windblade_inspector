@@ -1,5 +1,5 @@
 <launch>
-  <arg name="config_file" default="$(find wtb_control)/config/unified_control.yaml"/>
+  <arg name="config_file" default="$(find wtb_control)/config/controller.yaml"/>
 
   <rosparam command="load" file="$(arg config_file)"/>
 
@@ -10,8 +10,8 @@
         required="true"/>
 
   <node pkg="wtb_control"
-        type="unified_velocity_controller_node"
-        name="unified_velocity_controller_node"
+        type="controller_node"
+        name="controller_node"
         output="screen"
         required="true"/>
 </launch>

@@ -7,6 +7,8 @@
 
 控制器在每次 epoch 切换时先进入 `PREPARE_HOLD`，随后才接受当前 epoch 的参考；里程计、塔筒参考、轮毂目标或叶片活动点超时后立即发布零速度。线速度、加速度、坐标旋转、yaw-rate 和 PX4 门禁在唯一出口统一处理。
 
+交互终端默认显示实时刷新表格；无终端或输出被重定向时自动保留逐行 ROS 日志。可将 `unified_velocity_controller_node/status_dashboard` 设为 `false` 关闭表格。
+
 ```bash
 source devel/setup.bash
 roslaunch wtb_control unified_control.launch

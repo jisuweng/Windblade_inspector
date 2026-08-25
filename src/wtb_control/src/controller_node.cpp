@@ -1,11 +1,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <fcntl.h>
+#include <iomanip>
 #include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <sys/ioctl.h>
 #include <unordered_set>
+#include <unistd.h>
 #include <vector>
 
 #include <Eigen/Core>
@@ -145,10 +149,11 @@ class Pid {
 
 }  // namespace
 
-class UnifiedVelocityControllerNode {
+class ControllerNode {
  public:
-  UnifiedVelocityControllerNode() : nh_(), private_nh_("~") {
+  ControllerNode() : nh_(), private_nh_("~") {
     loadParameters();
+    initializeDashboard();
     distance_pid_.configure(tower_kp_, tower_ki_, tower_kd_,
                             tower_integral_limit_);
 
@@ -222,12 +227,13 @@ class UnifiedVelocityControllerNode {
                     << command_topic_ << " rate=" << control_rate_ << "Hz");
   }
 
-  ~UnifiedVelocityControllerNode() {
+  ~ControllerNode() {
     geometry_msgs::Twist zero;
     for (int index = 0; index < 10; ++index) {
       command_pub_.publish(zero);
       ros::WallDuration(0.02).sleep();
     }
+    closeDashboard();
   }
 
  private:
@@ -253,7 +259,8 @@ class UnifiedVelocityControllerNode {
     private_nh_.param("rate", control_rate_, 30.0);
     private_nh_.param("stale_timeout", stale_timeout_, 1.0);
     private_nh_.param("authority_hold_time", authority_hold_time_, 0.20);
-    private_nh_.param("status_period", status_period_, 0.50);
+    private_nh_.param("status_period", status_period_, 0.20);
+    private_nh_.param("status_dashboard", status_dashboard_requested_, true);
     private_nh_.param("map_to_output_yaw_deg", map_to_output_yaw_deg_, 0.0);
     map_to_output_yaw_ = map_to_output_yaw_deg_ * kPi / 180.0;
 
@@ -1154,8 +1161,147 @@ class UnifiedVelocityControllerNode {
     std_msgs::String message;
     message.data = stream.str();
     status_pub_.publish(message);
-    ROS_INFO_STREAM_THROTTLE(1.0, "[UNIFIED_VELOCITY_CPP] " << phase << " "
-                                                               << detail);
+    if (dashboard_enabled_) {
+      renderDashboardLocked(phase, detail, now, reference);
+    } else {
+      ROS_INFO_STREAM_THROTTLE(1.0, "[UNIFIED_VELOCITY_CPP] " << phase << " "
+                                                                 << detail);
+    }
+  }
+
+  void initializeDashboard() {
+    if (!status_dashboard_requested_) {
+      return;
+    }
+    dashboard_fd_ = ::open("/dev/tty", O_WRONLY | O_CLOEXEC);
+    if (dashboard_fd_ < 0 || !::isatty(dashboard_fd_)) {
+      if (dashboard_fd_ >= 0) {
+        ::close(dashboard_fd_);
+        dashboard_fd_ = -1;
+      }
+      return;
+    }
+    dashboard_enabled_ = true;
+  }
+
+  void closeDashboard() {
+    if (dashboard_fd_ < 0) {
+      return;
+    }
+    const std::string finish = "\033[0m\n";
+    (void)::write(dashboard_fd_, finish.data(), finish.size());
+    ::close(dashboard_fd_);
+    dashboard_fd_ = -1;
+    dashboard_enabled_ = false;
+  }
+
+  int dashboardColumns() const {
+    struct winsize size {};
+    if (dashboard_fd_ >= 0 &&
+        ::ioctl(dashboard_fd_, TIOCGWINSZ, &size) == 0 && size.ws_col > 0) {
+      return std::max(76, std::min(132, static_cast<int>(size.ws_col)));
+    }
+    return 104;
+  }
+
+  static std::string dashboardNumber(const double value,
+                                     const int precision = 3) {
+    if (!finiteScalar(value)) {
+      return "--";
+    }
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(precision) << value;
+    return stream.str();
+  }
+
+  static std::string dashboardClip(const std::string& text,
+                                   const std::size_t width) {
+    if (text.size() <= width) {
+      return text;
+    }
+    if (width <= 3) {
+      return text.substr(0, width);
+    }
+    return text.substr(0, width - 3) + "...";
+  }
+
+  void renderDashboardLocked(const std::string& phase,
+                             const std::string& detail,
+                             const ros::Time& now,
+                             const Reference* reference) {
+    if (!dashboard_enabled_ || dashboard_fd_ < 0) {
+      return;
+    }
+    const int columns = dashboardColumns();
+    const std::size_t inner = static_cast<std::size_t>(columns - 2);
+    std::vector<std::string> lines;
+    auto row = [&lines, inner](const std::string& raw) {
+      const std::string content = dashboardClip(raw, inner);
+      lines.emplace_back("|" + content +
+                         std::string(inner - content.size(), ' ') + "|");
+    };
+    auto separator = [&lines, inner]() {
+      lines.emplace_back("+" + std::string(inner, '-') + "+");
+    };
+
+    const bool odom_online = odomFreshLocked(now);
+    const bool mavros_online = have_mavros_state_ && mavros_state_.connected;
+    const std::string source = reference == nullptr ? "--" : reference->source;
+    const double error = reference == nullptr
+                             ? std::numeric_limits<double>::quiet_NaN()
+                             : reference->position_error;
+
+    separator();
+    row("WTB UNIFIED VELOCITY CONTROLLER  /  LIVE STATUS");
+    separator();
+    row("ODOM: " + std::string(odom_online ? "ONLINE" : "WAITING") +
+        "    MAVROS: " + (mavros_online ? "ONLINE" : "WAITING") +
+        "    MODE: " +
+        (have_mavros_state_ ? mavros_state_.mode : std::string("--")) +
+        "    ARMED: " +
+        (have_mavros_state_ ? (mavros_state_.armed ? "YES" : "NO") : "--"));
+    row("POSITION  X: " +
+        dashboardNumber(have_odom_ ? odom_position_.x()
+                                   : std::numeric_limits<double>::quiet_NaN()) +
+        "    Y: " +
+        dashboardNumber(have_odom_ ? odom_position_.y()
+                                   : std::numeric_limits<double>::quiet_NaN()) +
+        "    Z: " +
+        dashboardNumber(have_odom_ ? odom_position_.z()
+                                   : std::numeric_limits<double>::quiet_NaN()) +
+        "    YAW: " +
+        dashboardNumber(have_odom_ ? odom_yaw_
+                                   : std::numeric_limits<double>::quiet_NaN()));
+    row("COMMAND   X: " + dashboardNumber(last_command_linear_.x()) +
+        "    Y: " + dashboardNumber(last_command_linear_.y()) +
+        "    Z: " + dashboardNumber(last_command_linear_.z()) +
+        "    YAW_RATE: " + dashboardNumber(last_command_yaw_rate_));
+    separator();
+    row("MISSION: " + (have_epoch_ ? mission_state_ : std::string("--")) +
+        "    BLADE: " + std::to_string(current_blade_id_) +
+        "    EPOCH: " +
+        (have_epoch_ ? std::to_string(epoch_) : std::string("--")));
+    row("PHASE: " + phase + "    CONTROL: " + source +
+        "    ERROR: " + dashboardNumber(error));
+    row("DETAIL: " + detail);
+    separator();
+    row("OUTPUT: " + command_topic_);
+    row("Ctrl-C to stop; safety HOLD publishes zero velocity.");
+    separator();
+
+    std::ostringstream output;
+    output << "\033[H\033[2J";
+    for (const std::string& line : lines) {
+      output << line << '\n';
+    }
+    const std::string rendered = output.str();
+    const ssize_t written =
+        ::write(dashboard_fd_, rendered.data(), rendered.size());
+    if (written < 0) {
+      ::close(dashboard_fd_);
+      dashboard_fd_ = -1;
+      dashboard_enabled_ = false;
+    }
   }
 
   bool serviceRequestDueLocked(const ros::Time& now) {
@@ -1285,7 +1431,10 @@ class UnifiedVelocityControllerNode {
   double control_rate_{30.0};
   double stale_timeout_{1.0};
   double authority_hold_time_{0.2};
-  double status_period_{0.5};
+  double status_period_{0.2};
+  bool status_dashboard_requested_{true};
+  bool dashboard_enabled_{false};
+  int dashboard_fd_{-1};
   double map_to_output_yaw_deg_{0.0};
   double map_to_output_yaw_{0.0};
   double max_horizontal_speed_{0.8};
