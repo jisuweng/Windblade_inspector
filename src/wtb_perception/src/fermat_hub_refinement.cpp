@@ -101,6 +101,55 @@ struct ClusterSolution {
   double eps{0.0};
 };
 
+bool frontReferenceDirections(
+    const FermatRefinementInput& input, const Eigen::Vector3d& normal,
+    const FermatRefinementConfig& config,
+    std::array<Eigen::Vector3d, 3>* references) {
+  if (!config.validate_front_directions ||
+      input.blade_hint_points.size() != input.blade_hint_labels.size()) {
+    return false;
+  }
+  for (int label = 0; label < 3; ++label) {
+    std::vector<double> radii;
+    std::vector<Eigen::Vector3d> planar_vectors;
+    for (std::size_t index = 0; index < input.blade_hint_points.size();
+         ++index) {
+      if (input.blade_hint_labels[index] != label ||
+          !finite(input.blade_hint_points[index])) {
+        continue;
+      }
+      const Eigen::Vector3d relative =
+          input.blade_hint_points[index] - input.plane_reference;
+      const Eigen::Vector3d planar =
+          relative - relative.dot(normal) * normal;
+      const double radius = planar.norm();
+      if (std::isfinite(radius) && radius >= config.min_ring_radius_m) {
+        radii.push_back(radius);
+        planar_vectors.push_back(planar);
+      }
+    }
+    if (radii.size() <
+        static_cast<std::size_t>(config.min_scale_points_per_blade)) {
+      return false;
+    }
+    const double outer_limit = percentile(radii, 50.0);
+    Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+    int outer_count = 0;
+    for (std::size_t index = 0; index < radii.size(); ++index) {
+      if (radii[index] < outer_limit) continue;
+      Eigen::Vector3d direction;
+      if (!normalize(planar_vectors[index], &direction)) continue;
+      sum += direction;
+      ++outer_count;
+    }
+    if (outer_count < config.min_scale_points_per_blade ||
+        !normalize(sum, &(*references)[label])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::vector<int> dbscan(const std::vector<Eigen::Vector2d>& points,
                         double eps, int minimum_samples) {
   const int undefined = -2;
@@ -161,7 +210,9 @@ ClusterSolution solveLayer(const std::vector<Eigen::Vector3d>& hits,
                            const Eigen::Vector3d& second,
                            const Eigen::Vector3d& normal,
                            double radius,
-                           const FermatRefinementConfig& config) {
+                           const FermatRefinementConfig& config,
+                           const std::array<Eigen::Vector3d, 3>*
+                               front_references) {
   ClusterSolution result;
   if (hits.size() < static_cast<std::size_t>(3 * config.min_cluster_points)) {
     return result;
@@ -301,6 +352,25 @@ ClusterSolution solveLayer(const std::vector<Eigen::Vector3d>& hits,
       }
     }
     if (maximum_ray_error > config.fermat_ray_tolerance_deg) continue;
+    if (front_references != nullptr) {
+      std::array<int, 3> permutation{{0, 1, 2}};
+      std::pair<double, double> best(
+          std::numeric_limits<double>::infinity(),
+          std::numeric_limits<double>::infinity());
+      do {
+        std::array<double, 3> errors;
+        for (int index = 0; index < 3; ++index) {
+          errors[index] = std::acos(clamp(
+              (*front_references)[index].dot(
+                  result.directions[permutation[index]]),
+              -1.0, 1.0)) * 180.0 / kPi;
+        }
+        best = std::min(best, std::make_pair(
+            *std::max_element(errors.begin(), errors.end()),
+            std::accumulate(errors.begin(), errors.end(), 0.0)));
+      } while (std::next_permutation(permutation.begin(), permutation.end()));
+      if (best.first > config.front_direction_tolerance_deg) continue;
+    }
     result.valid = true;
     result.eps = eps;
     return result;
@@ -334,6 +404,8 @@ FermatHubRefinement::FermatHubRefinement(
   config_.dbscan_min_samples = std::max(1, config_.dbscan_min_samples);
   config_.min_cluster_points = std::max(config_.dbscan_min_samples,
                                         config_.min_cluster_points);
+  config_.front_direction_tolerance_deg =
+      std::max(1.0, config_.front_direction_tolerance_deg);
   if (config_.dbscan_eps_m.empty()) {
     config_.dbscan_eps_m.push_back(2.5 * config_.resolution_m);
   }
@@ -401,6 +473,16 @@ FermatRefinementResult FermatHubRefinement::refine(
   }
   if (normal.dot(input.search_origin - input.plane_reference) < 0.0) {
     normal = -normal;
+  }
+  std::array<Eigen::Vector3d, 3> front_references;
+  const bool have_front_references = frontReferenceDirections(
+      input, normal, config_, &front_references);
+  if (config_.validate_front_directions &&
+      config_.require_front_direction_reference &&
+      !have_front_references) {
+    result.reason =
+        "three colored front-stage blade directions are unavailable";
+    return result;
   }
   const auto basis = planeBasis(normal);
   const Eigen::Vector3d& first = basis.first;
@@ -550,7 +632,8 @@ FermatRefinementResult FermatHubRefinement::refine(
         std::vector<Eigen::Vector3d> hits;
         for (const auto& key : hit_keys) hits.push_back(keyCenter(key, config_.resolution_m));
         const ClusterSolution solved = solveLayer(
-            hits, search_center, first, second, normal, radius, config_);
+            hits, search_center, first, second, normal, radius, config_,
+            have_front_references ? &front_references : nullptr);
         if (!solved.valid) continue;
         result.success = true;
         result.reason = "three valid BRI clusters";

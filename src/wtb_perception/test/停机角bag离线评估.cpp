@@ -81,18 +81,29 @@ std::string basename(const std::string& path) {
   return position == std::string::npos ? path : path.substr(position + 1);
 }
 
+std::string displayName(const std::string& path) {
+  const std::size_t end = path.find_last_of('/');
+  if (end == std::string::npos) return path;
+  const std::size_t start = path.find_last_of('/', end - 1);
+  return path.substr(start == std::string::npos ? 0 : start + 1);
+}
+
 int expectedAngle(const std::string& path) {
-  const std::string name = basename(path);
-  const std::size_t suffix = name.find("度_");
-  if (suffix == std::string::npos) return -1;
+  const std::size_t angle_prefix = path.rfind("angle_");
   try {
-    return std::stoi(name.substr(0, suffix));
+    if (angle_prefix != std::string::npos) {
+      return std::stoi(path.substr(angle_prefix + 6, 3));
+    }
+    const std::string name = basename(path);
+    const std::size_t suffix = name.find("度_");
+    if (suffix != std::string::npos) return std::stoi(name.substr(0, suffix));
   } catch (const std::exception&) {
-    return -1;
   }
+  return -1;
 }
 
 std::string recordedLabel(const std::string& path) {
+  if (path.find("angle_") != std::string::npos) return "PASS_STOP";
   const std::string name = basename(path);
   const std::size_t separator = name.rfind('_');
   const std::size_t extension = name.rfind(".bag");
@@ -147,7 +158,7 @@ double absoluteError(double estimate, int expected) {
 
 Evaluation evaluate(const std::string& path) {
   Evaluation output;
-  output.bag = basename(path);
+  output.bag = displayName(path);
   output.expected_angle = expectedAngle(path);
   output.recorded_label = recordedLabel(path);
 
@@ -159,9 +170,11 @@ Evaluation evaluate(const std::string& path) {
   bool have_coarse_normal = false;
   bool have_plane = false;
   bool have_odometry = false;
+  bool have_search_origin = false;
   Eigen::Vector3d coarse_normal = Eigen::Vector3d::Zero();
   Eigen::Vector3d plane = Eigen::Vector3d::Zero();
   Eigen::Vector3d odometry = Eigen::Vector3d::Zero();
+  Eigen::Vector3d search_origin = Eigen::Vector3d::Zero();
   TowerBundle tower;
   TowerBundle tower_at_cpp;
   TowerBundle tower_at_python;
@@ -267,7 +280,7 @@ Evaluation evaluate(const std::string& path) {
       }
     } else if (topic == "/wtb/occupied_cloud" &&
                !output.cpp_fermat_success && stop && coarse_ready &&
-               have_coarse_normal && have_plane && have_odometry) {
+               have_coarse_normal && have_plane && have_search_origin) {
       const auto value = message.instantiate<sensor_msgs::PointCloud2>();
       if (!value) continue;
       ++output.occupancy_attempts;
@@ -276,7 +289,7 @@ Evaluation evaluate(const std::string& path) {
       input.occupied_voxel_centers = cloudPoints(*value);
       input.coarse_normal = coarse_normal;
       input.plane_reference = plane;
-      input.search_origin = odometry;
+      input.search_origin = search_origin;
       input.map_revision = map_revision;
       wp::FermatRefinementResult result = refinement.refine(input);
       output.cpp_reason = result.reason;
@@ -291,6 +304,13 @@ Evaluation evaluate(const std::string& path) {
         cpp_geometry.directions = result.directions;
         tower_at_cpp = tower;
       }
+    }
+    if (!have_search_origin && stop && coarse_ready && have_coarse_normal &&
+        have_plane && have_odometry) {
+      // 与生产FSM一致：粗几何锁定时冻结p_H,F，等待其后的新地图；不能
+      // 在地图到达时再取一个更晚的里程计位置。
+      search_origin = odometry;
+      have_search_origin = true;
     }
   }
   bag.close();
@@ -342,9 +362,9 @@ int main(int argc, char** argv) {
     std::cerr << "用法: stop_angle_bag_evaluator <bag> [bag ...]\n";
     return 2;
   }
-  std::cout << "bag,expected_angle_deg,recorded_label,occupancy_attempts,"
+  std::cout << "bag,command_angle_deg,recorded_label,occupancy_attempts,"
                "cpp_fermat_success,cpp_map_time_s,cpp_angle_deg,"
-               "cpp_abs_error_deg,python_recorded_angle_deg,"
+               "cpp_direct_command_delta_deg,python_recorded_angle_deg,"
                "cpp_python_delta_deg,hub_delta_m,axis_source,detail\n";
   bool any_failure = false;
   for (int index = 1; index < argc; ++index) {
@@ -354,7 +374,7 @@ int main(int argc, char** argv) {
       any_failure = any_failure || !result.cpp_fermat_success;
     } catch (const std::exception& error) {
       Evaluation result;
-      result.bag = basename(argv[index]);
+      result.bag = displayName(argv[index]);
       result.expected_angle = expectedAngle(argv[index]);
       result.recorded_label = recordedLabel(argv[index]);
       result.cpp_reason = error.what();

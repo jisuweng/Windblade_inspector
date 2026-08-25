@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <iomanip>
 #include <limits>
@@ -97,6 +98,11 @@ class FermatHubRefinementNode {
     occupancy_sub_ = node_.subscribe(
         occupancy_topic_, 1,
         &FermatHubRefinementNode::occupancyCallback, this);
+    if (use_blade_cloud_hints_) {
+      blade_cloud_sub_ = node_.subscribe(
+          blade_cloud_topic_, 1,
+          &FermatHubRefinementNode::bladeCloudCallback, this);
+    }
     normal_sub_ = node_.subscribe(
         "/rotor_normal", 1,
         &FermatHubRefinementNode::normalCallback, this);
@@ -225,6 +231,15 @@ class FermatHubRefinementNode {
     private_node_.param("fermat/fermat_ray_tolerance_deg",
                         config.fermat_ray_tolerance_deg,
                         config.fermat_ray_tolerance_deg);
+    private_node_.param("fermat/validate_front_directions",
+                        config.validate_front_directions,
+                        config.validate_front_directions);
+    private_node_.param("fermat/require_front_direction_reference",
+                        config.require_front_direction_reference,
+                        config.require_front_direction_reference);
+    private_node_.param("fermat/front_direction_tolerance_deg",
+                        config.front_direction_tolerance_deg,
+                        config.front_direction_tolerance_deg);
     private_node_.param("fermat/direction_convergence_deg",
                         config.convergence_angle_deg,
                         config.convergence_angle_deg);
@@ -265,6 +280,12 @@ class FermatHubRefinementNode {
     frame_id_ = normalizedFrame(frame_id_);
     private_node_.param("fermat/occupancy_topic", occupancy_topic_,
                         std::string("/wtb/occupied_cloud"));
+    private_node_.param("fermat/blade_cloud_topic", blade_cloud_topic_,
+                        std::string("/blade_cluster_cloud"));
+    private_node_.param("fermat/use_blade_cloud_hints",
+                        use_blade_cloud_hints_, false);
+    private_node_.param("fermat/max_blade_scale_points",
+                        max_blade_hint_points_, 50000);
     private_node_.param("fermat/odometry_topic", odometry_topic_,
                         std::string("/wtb/odom"));
     private_node_.param("fermat/climb_stop_topic", climb_stop_topic_,
@@ -300,17 +321,7 @@ class FermatHubRefinementNode {
     coordinator_rate_hz_ = std::max(2.0, coordinator_rate_hz_);
     target_heartbeat_hz_ = std::max(2.0, target_heartbeat_hz_);
     map_wait_warning_s_ = std::max(1.0, map_wait_warning_s_);
-
-    bool unsupported = false;
-    private_node_.param("fermat/validate_front_directions", unsupported,
-                        false);
-    if (unsupported) {
-      ROS_WARN("validate_front_directions is not enabled in the C++ occupancy-only path");
-    }
-    private_node_.param("fermat/use_blade_cloud_hints", unsupported, false);
-    if (unsupported) {
-      ROS_WARN("use_blade_cloud_hints is not enabled in the C++ occupancy-only path");
-    }
+    max_blade_hint_points_ = std::max(1000, max_blade_hint_points_);
   }
 
   static void publishBool(const ros::Publisher& publisher, bool value) {
@@ -357,6 +368,83 @@ class FermatHubRefinementNode {
                       static_cast<unsigned long>(map_revision_),
                       occupied_points_.size(),
                       refinement_.config().resolution_m);
+  }
+
+  static int bladeColorLabel(std::uint32_t packed) {
+    const std::uint32_t red = (packed >> 16U) & 0xffU;
+    const std::uint32_t green = (packed >> 8U) & 0xffU;
+    const std::uint32_t blue = packed & 0xffU;
+    if (red >= 180U && green <= 100U && blue <= 100U) return 0;
+    if (green >= 160U && red <= 100U && blue <= 130U) return 1;
+    if (blue >= 160U && red <= 100U && green <= 150U) return 2;
+    return -1;
+  }
+
+  void bladeCloudCallback(const sensor_msgs::PointCloud2ConstPtr& message) {
+    if (!frameMatches(message->header.frame_id)) {
+      ROS_ERROR_THROTTLE(2.0, "blade hint cloud frame mismatch");
+      return;
+    }
+    const sensor_msgs::PointField* rgb_field = nullptr;
+    for (const auto& field : message->fields) {
+      if (field.name == "rgb") {
+        rgb_field = &field;
+        break;
+      }
+    }
+    std::vector<Eigen::Vector3d> points;
+    std::vector<int> labels;
+    points.reserve(std::min<std::size_t>(
+        message->width * message->height,
+        static_cast<std::size_t>(max_blade_hint_points_)));
+    labels.reserve(points.capacity());
+    try {
+      sensor_msgs::PointCloud2ConstIterator<float> x(*message, "x");
+      sensor_msgs::PointCloud2ConstIterator<float> y(*message, "y");
+      sensor_msgs::PointCloud2ConstIterator<float> z(*message, "z");
+      if (rgb_field != nullptr &&
+          rgb_field->datatype == sensor_msgs::PointField::FLOAT32) {
+        sensor_msgs::PointCloud2ConstIterator<float> rgb(*message, "rgb");
+        for (; x != x.end() &&
+               points.size() < static_cast<std::size_t>(max_blade_hint_points_);
+             ++x, ++y, ++z, ++rgb) {
+          const Eigen::Vector3d point(*x, *y, *z);
+          std::uint32_t packed = 0;
+          const float raw = *rgb;
+          std::memcpy(&packed, &raw, sizeof(packed));
+          const int label = bladeColorLabel(packed);
+          if (finiteVector(point) && label >= 0) {
+            points.push_back(point);
+            labels.push_back(label);
+          }
+        }
+      } else if (rgb_field != nullptr &&
+                 rgb_field->datatype == sensor_msgs::PointField::UINT32) {
+        sensor_msgs::PointCloud2ConstIterator<std::uint32_t> rgb(
+            *message, "rgb");
+        for (; x != x.end() &&
+               points.size() < static_cast<std::size_t>(max_blade_hint_points_);
+             ++x, ++y, ++z, ++rgb) {
+          const Eigen::Vector3d point(*x, *y, *z);
+          const int label = bladeColorLabel(*rgb);
+          if (finiteVector(point) && label >= 0) {
+            points.push_back(point);
+            labels.push_back(label);
+          }
+        }
+      } else {
+        ROS_WARN_THROTTLE(2.0,
+                          "blade hint cloud has no supported rgb field");
+        return;
+      }
+    } catch (const std::runtime_error& error) {
+      ROS_WARN_THROTTLE(2.0, "blade hint cloud parse failed: %s",
+                        error.what());
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    blade_hint_points_ = std::move(points);
+    blade_hint_labels_ = std::move(labels);
   }
 
   void normalCallback(const geometry_msgs::Vector3StampedConstPtr& message) {
@@ -525,6 +613,8 @@ class FermatHubRefinementNode {
     input.plane_reference = have_hub_reference_ ? hub_reference_
                                                  : rotor_plane_;
     input.search_origin = search_origin_;
+    input.blade_hint_points = blade_hint_points_;
+    input.blade_hint_labels = blade_hint_labels_;
     input.map_revision = map_revision_;
     const ros::WallTime started = ros::WallTime::now();
     FermatRefinementResult result = refinement_.refine(input);
@@ -801,7 +891,8 @@ class FermatHubRefinementNode {
   std::mutex mutex_;
 
   std::string frame_id_;
-  std::string occupancy_topic_, odometry_topic_, climb_stop_topic_;
+  std::string occupancy_topic_, blade_cloud_topic_, odometry_topic_;
+  std::string climb_stop_topic_;
   std::string coarse_ready_topic_, rotor_plane_topic_;
   std::string target_reached_topic_, target_identity_topic_;
   double target_distance_m_{15.0};
@@ -810,8 +901,12 @@ class FermatHubRefinementNode {
   double coordinator_rate_hz_{5.0};
   double target_heartbeat_hz_{5.0};
   double map_wait_warning_s_{5.0};
+  bool use_blade_cloud_hints_{false};
+  int max_blade_hint_points_{50000};
 
   std::vector<Eigen::Vector3d> occupied_points_;
+  std::vector<Eigen::Vector3d> blade_hint_points_;
+  std::vector<int> blade_hint_labels_;
   std::uint64_t map_revision_{0};
   double map_stamp_s_{0.0};
   Eigen::Vector3d rotor_normal_{Eigen::Vector3d::Zero()};
@@ -842,7 +937,8 @@ class FermatHubRefinementNode {
   std::uint64_t last_target_stamp_ns_{0};
   std::uint64_t last_geometry_stamp_ns_{0};
 
-  ros::Subscriber occupancy_sub_, normal_sub_, plane_sub_, odometry_sub_;
+  ros::Subscriber occupancy_sub_, blade_cloud_sub_, normal_sub_, plane_sub_;
+  ros::Subscriber odometry_sub_;
   ros::Subscriber stop_sub_, coarse_ready_sub_, target_reached_sub_;
   ros::Publisher hub_pub_, hub_center_pub_, direction_pub_, bri_pub_;
   ros::Publisher marker_pub_, target_pub_, target_identity_pub_;

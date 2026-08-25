@@ -38,6 +38,9 @@ struct FermatRefinementConfig {
   double min_triangle_area_ratio{0.02};
   double max_triangle_angle_deg{119.5};
   double fermat_ray_tolerance_deg{0.10};
+  bool validate_front_directions{false};
+  bool require_front_direction_reference{false};
+  double front_direction_tolerance_deg{25.0};
   double convergence_angle_deg{1.0};
   double hub_convergence_voxels{2.0};
   double hub_convergence_ring_ratio{0.03};
@@ -49,6 +52,8 @@ struct FermatRefinementInput {
   Eigen::Vector3d coarse_normal{Eigen::Vector3d::Zero()};
   Eigen::Vector3d plane_reference{Eigen::Vector3d::Zero()};
   Eigen::Vector3d search_origin{Eigen::Vector3d::Zero()};
+  std::vector<Eigen::Vector3d> blade_hint_points;
+  std::vector<int> blade_hint_labels;
   std::uint64_t map_revision{0};
 };
 
