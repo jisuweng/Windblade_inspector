@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Offline synthetic checks for the paper-style occupancy/Fermat path."""
 
-import importlib.util
 import math
 import os
+import sys
 import threading
 
 import numpy as np
@@ -11,15 +11,16 @@ import rospy
 from std_msgs.msg import Header
 
 
-PIPELINE_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "停机角估计.py")
-SPEC = importlib.util.spec_from_file_location("blade_pipeline_for_test", PIPELINE_PATH)
-PIPELINE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PIPELINE)
-OPTIMIZER = PIPELINE.FermatHubOptimizer
-REST_ESTIMATOR = PIPELINE.BladeRestAngleEstimator
-FRONT_DETECTOR = PIPELINE.BladeHubFrontDetector
+SCRIPTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+from blade_rest_angle_estimator import BladeRestAngleEstimator  # noqa: E402
+from fermat_hub_optimizer import FermatHubOptimizer  # noqa: E402
+
+
+OPTIMIZER = FermatHubOptimizer
+REST_ESTIMATOR = BladeRestAngleEstimator
 
 
 def voxel_key(point, resolution):
@@ -133,59 +134,9 @@ def check_scale(resolution, rotor_radius):
 
 def run():
     rospy.rostime.set_rostime_initialized(True)
-    # HARD LOCK 与 coarse_ready 必须使用同一质量门槛，低置信度不能永久冻结。
-    # 轮毂小圆是粗 Hub 的可选辅助；缺失时仍要锁定可靠的三叶片平面/法向，
-    # 由后续 Fermat 求精确 Hub。
-    front = object.__new__(FRONT_DETECTOR)
-    front.max_normal_angle = 25.0
-    front.max_lateral_angle = 25.0
-    front.angle_tol = 15.0
-    front.axis_tol = 1.0
-    front.target_min_confidence = 0.55
-    coarse_candidate = {
-        "blade_count": 3, "angle_error": 1.0, "axis_error": 0.1,
-        "normal_angle": 2.0, "hub_circle_ready": False, "confidence": 0.54}
-    if front._fit_quality_ok(coarse_candidate):
-        raise RuntimeError("low-confidence coarse geometry could enter HARD LOCK")
-    coarse_candidate["confidence"] = 0.55
-    if not front._fit_quality_ok(coarse_candidate):
-        raise RuntimeError(
-            "valid three-blade geometry without a hub circle was rejected by HARD LOCK gate")
-
-    # 粗阶段锁定的是转子平面/法向。即使粗 Hub 因单侧回波每帧移动，
-    # 稳定平面仍必须在连续五帧后锁定并交给 Fermat 精修 Hub。
-    convergence_front = object.__new__(FRONT_DETECTOR)
-    convergence_front.max_normal_angle = 25.0
-    convergence_front.max_lateral_angle = 25.0
-    convergence_front.angle_tol = 15.0
-    convergence_front.axis_tol = 1.0
-    convergence_front.target_min_confidence = 0.55
-    convergence_front.locked_fit = None
-    convergence_front.previous_fit = None
-    convergence_front.fit_stable_count = 0
-    convergence_front.fit_locked = False
-    convergence_front.fit_errors = (float("inf"),) * 3
-    stable_plane_candidate = {
-        "blade_count": 3, "angle_error": 1.0, "axis_error": 0.1,
-        "normal_angle": 2.0, "hub_circle_ready": False, "confidence": 0.80,
-        "normal": np.asarray((0.0, 0.0, 1.0)),
-        "plane_point": np.asarray((0.0, 0.0, 0.0)),
-        "hub": np.asarray((0.0, 0.0, 0.0)),
-        "u": np.asarray((1.0, 0.0, 0.0)),
-        "v": np.asarray((0.0, 1.0, 0.0)),
-    }
-    convergence_front._apply_fit_convergence(stable_plane_candidate)
-    convergence_result = None
-    for frame_index in range(1, 6):
-        changing_hub_candidate = dict(stable_plane_candidate)
-        changing_hub_candidate["hub"] = np.asarray(
-            (0.50 * frame_index, 0.0, 0.0))
-        convergence_result = convergence_front._apply_fit_convergence(
-            changing_hub_candidate)
-    if (convergence_result is None or
-            not convergence_result.get("fit_locked", False)):
-        raise RuntimeError(
-            "stable rotor normal/plane was blocked by coarse-Hub motion")
+    # 粗几何检测已经由front_geometry_climb_stop及其独立测试负责；本文件
+    # 只覆盖Fermat求精、主动观察握手和停机角计算，避免再次依赖已删除的
+    # BladeHubFrontDetector原型。
 
     # 无粗Hub状态机：粗法向/平面和新鲜里程计齐备后，必须从当前位置
     # 直接进入地图搜索，不发布飞行目标。第一个目标只能由 Fermat 解产生。

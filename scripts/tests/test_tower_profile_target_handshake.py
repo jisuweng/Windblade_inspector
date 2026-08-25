@@ -84,7 +84,13 @@ def run():
     controller.last_ack_publish_time = rospy.Time(0)
     controller.target_switch_pending = False
     controller.arrival_confirmations = 0
+    controller.pending_fault = ""
+    controller.pending_stage_complete = None
+    controller.tower_motion_released = False
+    controller.alignment_complete = False
+    controller.ever_acknowledged_target_id = None
     controller.fsm_state = controller.HUB_ESTIMATION_HOLD
+    controller.fsm_state_entered = rospy.Time.now()
     controller.dashboard = Recorder()
     controller.inspection_reached_pub = Recorder()
     controller.fsm_pub = Recorder()
