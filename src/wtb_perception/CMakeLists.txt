@@ -38,6 +38,7 @@ add_library(wtb_perception_core
   src/front_geometry_detector.cpp
   src/fermat_hub_refinement.cpp
   src/blade_rest_angle_estimator.cpp
+  src/tower/tower_cloud_filter.cpp
   src/tower/tower_profile_estimator.cpp
   src/tower/tower_profile_tracker.cpp
 )
@@ -93,6 +94,26 @@ if(CATKIN_ENABLE_TESTING)
   )
   if(TARGET test_tower_profile_estimator)
     target_link_libraries(test_tower_profile_estimator
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
+  catkin_add_gtest(test_tower_profile_tracker
+    test/test_tower_profile_tracker.cpp
+  )
+  if(TARGET test_tower_profile_tracker)
+    target_link_libraries(test_tower_profile_tracker
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
+  catkin_add_gtest(test_tower_cloud_filter
+    test/test_tower_cloud_filter.cpp
+  )
+  if(TARGET test_tower_cloud_filter)
+    target_link_libraries(test_tower_cloud_filter
       wtb_perception_core
       ${catkin_LIBRARIES}
     )

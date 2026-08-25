@@ -51,6 +51,12 @@ struct TowerProfileConfig {
   int occlusion_required_signals = 2;
   int occlusion_consecutive_frames = 5;
   double occlusion_guidance_lookahead = 4.0;
+
+  double confirmed_inner_margin = 0.30;
+  double confirmed_outer_margin = 0.25;
+  double predicted_inner_margin = 0.18;
+  double predicted_outer_margin = 0.15;
+  bool remove_solid_tower = true;
 };
 
 struct RadiusEstimate {
