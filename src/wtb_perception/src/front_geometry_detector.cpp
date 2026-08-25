@@ -14,6 +14,8 @@
 #include <utility>
 
 #include <Eigen/Eigenvalues>
+#include <Eigen/LU>
+#include <Eigen/SVD>
 
 namespace wtb_perception {
 namespace {
@@ -32,16 +34,18 @@ bool finiteVector(const Eigen::Vector3d& value) {
 
 Eigen::Vector3d unit(const Eigen::Vector3d& value) {
   const double norm = value.norm();
-  return std::isfinite(norm) && norm > kEpsilon
-             ? value / norm
-             : Eigen::Vector3d::Zero();
+  if (!std::isfinite(norm) || norm <= kEpsilon) {
+    return Eigen::Vector3d::Zero();
+  }
+  return value / norm;
 }
 
 Eigen::Vector2d unit2(const Eigen::Vector2d& value) {
   const double norm = value.norm();
-  return std::isfinite(norm) && norm > kEpsilon
-             ? value / norm
-             : Eigen::Vector2d::Zero();
+  if (!std::isfinite(norm) || norm <= kEpsilon) {
+    return Eigen::Vector2d::Zero();
+  }
+  return value / norm;
 }
 
 Eigen::Vector3d canonicalSign(const Eigen::Vector3d& value) {
