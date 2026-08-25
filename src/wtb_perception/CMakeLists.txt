@@ -7,6 +7,7 @@ find_package(catkin REQUIRED COMPONENTS
   geometry_msgs
   nav_msgs
   roscpp
+  rosbag
   sensor_msgs
   std_msgs
   visualization_msgs
@@ -20,6 +21,7 @@ catkin_package(
     geometry_msgs
     nav_msgs
     roscpp
+    rosbag
     sensor_msgs
     std_msgs
     visualization_msgs
@@ -83,6 +85,14 @@ if(CATKIN_ENABLE_TESTING)
       ${catkin_LIBRARIES}
     )
   endif()
+
+  add_executable(stop_angle_bag_evaluator
+    test/停机角bag离线评估.cpp
+  )
+  target_link_libraries(stop_angle_bag_evaluator
+    wtb_perception_core
+    ${catkin_LIBRARIES}
+  )
 endif()
 
 install(TARGETS

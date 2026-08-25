@@ -12,6 +12,8 @@
 #include <tuple>
 #include <utility>
 
+#include <Eigen/Geometry>
+
 namespace wtb_perception {
 namespace {
 

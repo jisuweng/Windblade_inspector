@@ -57,10 +57,6 @@ bool sameIdentity(const std_msgs::Header& left,
          normalizedFrame(left.frame_id) == normalizedFrame(right.frame_id);
 }
 
-double clamped(double value, double lower, double upper) {
-  return std::min(upper, std::max(lower, value));
-}
-
 }  // namespace
 
 class FermatHubRefinementNode {
