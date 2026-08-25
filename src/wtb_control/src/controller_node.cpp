@@ -169,41 +169,41 @@ class ControllerNode {
     fault_pub_ = nh_.advertise<std_msgs::String>(fault_topic_, 10);
 
     odom_sub_ = nh_.subscribe(odom_topic_, 1,
-                              &UnifiedVelocityControllerNode::odomCallback,
+                              &ControllerNode::odomCallback,
                               this);
     local_pose_sub_ = nh_.subscribe(
         local_pose_topic_, 1,
-        &UnifiedVelocityControllerNode::localPoseCallback, this);
+        &ControllerNode::localPoseCallback, this);
     mavros_state_sub_ = nh_.subscribe(
         mavros_state_topic_, 1,
-        &UnifiedVelocityControllerNode::mavrosStateCallback, this);
+        &ControllerNode::mavrosStateCallback, this);
     tower_reference_sub_ = nh_.subscribe(
         tower_reference_topic_, 1,
-        &UnifiedVelocityControllerNode::towerReferenceCallback, this);
+        &ControllerNode::towerReferenceCallback, this);
     front_cloud_sub_ = nh_.subscribe(
         front_cloud_topic_, 1,
-        &UnifiedVelocityControllerNode::frontCloudCallback, this);
+        &ControllerNode::frontCloudCallback, this);
     target_pose_sub_ = nh_.subscribe(
         target_pose_topic_, 1,
-        &UnifiedVelocityControllerNode::targetPoseCallback, this);
+        &ControllerNode::targetPoseCallback, this);
     target_identity_sub_ = nh_.subscribe(
         target_identity_topic_, 1,
-        &UnifiedVelocityControllerNode::targetIdentityCallback, this);
+        &ControllerNode::targetIdentityCallback, this);
     target_ready_sub_ = nh_.subscribe(
         target_ready_topic_, 1,
-        &UnifiedVelocityControllerNode::targetReadyCallback, this);
+        &ControllerNode::targetReadyCallback, this);
     active_points_sub_ = nh_.subscribe(
         active_points_topic_, 1,
-        &UnifiedVelocityControllerNode::activePointsCallback, this);
+        &ControllerNode::activePointsCallback, this);
     active_speed_sub_ = nh_.subscribe(
         active_speed_topic_, 1,
-        &UnifiedVelocityControllerNode::activeSpeedCallback, this);
+        &ControllerNode::activeSpeedCallback, this);
     fsm_epoch_sub_ = nh_.subscribe(
         fsm_epoch_topic_, 1,
-        &UnifiedVelocityControllerNode::fsmEpochCallback, this);
+        &ControllerNode::fsmEpochCallback, this);
     blade_id_sub_ = nh_.subscribe(
         current_blade_topic_, 1,
-        &UnifiedVelocityControllerNode::bladeIdCallback, this);
+        &ControllerNode::bladeIdCallback, this);
 
     set_mode_client_ =
         nh_.serviceClient<mavros_msgs::SetMode>(set_mode_service_);
@@ -218,12 +218,12 @@ class ControllerNode {
     publishStatusLocked("WAITING", "waiting for FSM epoch", now, true);
     timer_ = nh_.createTimer(
         ros::Duration(1.0 / std::max(1.0, control_rate_)),
-        &UnifiedVelocityControllerNode::timerCallback, this);
+        &ControllerNode::timerCallback, this);
     watchdog_timer_ = nh_.createWallTimer(
         ros::WallDuration(0.1),
-        &UnifiedVelocityControllerNode::watchdogCallback, this);
+        &ControllerNode::watchdogCallback, this);
 
-    ROS_INFO_STREAM("[UNIFIED_VELOCITY_CPP] started; sole motion output="
+    ROS_INFO_STREAM("[CONTROLLER_CPP] started; sole motion output="
                     << command_topic_ << " rate=" << control_rate_ << "Hz");
   }
 
@@ -397,7 +397,7 @@ class ControllerNode {
     const std::string frame = normalizedFrame(message->header.frame_id);
     if (!finiteVector(position) || !finiteScalar(yaw) || frame.empty()) {
       ROS_ERROR_THROTTLE(1.0,
-                         "[UNIFIED_VELOCITY_CPP] rejected invalid WTB odom");
+                         "[CONTROLLER_CPP] rejected invalid WTB odom");
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -548,7 +548,7 @@ class ControllerNode {
     if (stamp <= epoch_entered_) {
       ROS_WARN_THROTTLE(
           1.0,
-          "[UNIFIED_VELOCITY_CPP] ignored blade point from previous epoch");
+          "[CONTROLLER_CPP] ignored blade point from previous epoch");
       return;
     }
     blade_control_point_ = control;
@@ -575,7 +575,7 @@ class ControllerNode {
     if (message->seq == 0 || message->stamp.isZero() ||
         !knownMissionState(state)) {
       ROS_ERROR_THROTTLE(1.0,
-                         "[UNIFIED_VELOCITY_CPP] rejected invalid FSM epoch");
+                         "[CONTROLLER_CPP] rejected invalid FSM epoch");
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -585,7 +585,7 @@ class ControllerNode {
     }
     if (have_epoch_ && message->stamp < epoch_entered_) {
       ROS_WARN_THROTTLE(1.0,
-                        "[UNIFIED_VELOCITY_CPP] ignored older FSM epoch");
+                        "[CONTROLLER_CPP] ignored older FSM epoch");
       return;
     }
 
@@ -607,7 +607,7 @@ class ControllerNode {
       have_side_unit_ = false;
       have_x_reference_ = false;
     }
-    ROS_WARN_STREAM("[UNIFIED_VELOCITY_CPP] authority epoch=" << epoch_
+    ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
                     << " state=" << mission_state_ << " -> PREPARE_HOLD");
   }
 
@@ -657,7 +657,7 @@ class ControllerNode {
           yaw_change > same_id_yaw_tolerance_deg_ * kPi / 180.0) {
         ROS_ERROR_THROTTLE(
             1.0,
-            "[UNIFIED_VELOCITY_CPP] immutable hub target changed in place");
+            "[CONTROLLER_CPP] immutable hub target changed in place");
         clearAcceptedHubTargetLocked();
         return;
       }
@@ -774,7 +774,7 @@ class ControllerNode {
       }
     } catch (const std::runtime_error& error) {
       ROS_WARN_THROTTLE(1.0,
-                        "[UNIFIED_VELOCITY_CPP] cannot read front cloud: %s",
+                        "[CONTROLLER_CPP] cannot read front cloud: %s",
                         error.what());
       return false;
     }
@@ -1142,7 +1142,7 @@ class ControllerNode {
     }
     last_status_time_ = now;
     std::ostringstream stream;
-    stream << "Unified Velocity Controller\n"
+    stream << "Controller\n"
            << "phase: " << phase << "\n"
            << "mission: " << (have_epoch_ ? mission_state_ : "<none>")
            << "\n"
@@ -1164,7 +1164,7 @@ class ControllerNode {
     if (dashboard_enabled_) {
       renderDashboardLocked(phase, detail, now, reference);
     } else {
-      ROS_INFO_STREAM_THROTTLE(1.0, "[UNIFIED_VELOCITY_CPP] " << phase << " "
+      ROS_INFO_STREAM_THROTTLE(1.0, "[CONTROLLER_CPP] " << phase << " "
                                                                  << detail);
     }
   }
@@ -1252,7 +1252,7 @@ class ControllerNode {
                              : reference->position_error;
 
     separator();
-    row("WTB UNIFIED VELOCITY CONTROLLER  /  LIVE STATUS");
+    row("WTB CONTROLLER  /  LIVE STATUS");
     separator();
     row("ODOM: " + std::string(odom_online ? "ONLINE" : "WAITING") +
         "    MAVROS: " + (mavros_online ? "ONLINE" : "WAITING") +
@@ -1322,7 +1322,7 @@ class ControllerNode {
     service.request.custom_mode = "OFFBOARD";
     if (!set_mode_client_.call(service) || !service.response.mode_sent) {
       ROS_WARN_THROTTLE(1.0,
-                        "[UNIFIED_VELOCITY_CPP] OFFBOARD request rejected");
+                        "[CONTROLLER_CPP] OFFBOARD request rejected");
     }
   }
 
@@ -1334,7 +1334,7 @@ class ControllerNode {
     service.request.value = true;
     if (!arm_client_.call(service) || !service.response.success) {
       ROS_WARN_THROTTLE(1.0,
-                        "[UNIFIED_VELOCITY_CPP] arm request rejected");
+                        "[CONTROLLER_CPP] arm request rejected");
     }
   }
 
@@ -1419,7 +1419,7 @@ class ControllerNode {
       publishReferenceValidityLocked(false, ros::Time::now());
       publishStatusLocked("WATCHDOG_HOLD", "odometry receive stream stopped",
                           ros::Time::now(), true);
-      ROS_ERROR("[UNIFIED_VELOCITY_CPP] wall-time watchdog forced zero velocity");
+      ROS_ERROR("[CONTROLLER_CPP] wall-time watchdog forced zero velocity");
       watchdog_holding_ = true;
     }
   }
@@ -1612,8 +1612,8 @@ class ControllerNode {
 };
 
 int main(int argc, char** argv) {
-  ros::init(argc, argv, "unified_velocity_controller_node");
-  UnifiedVelocityControllerNode node;
+  ros::init(argc, argv, "controller_node");
+  ControllerNode node;
   ros::spin();
   return 0;
 }

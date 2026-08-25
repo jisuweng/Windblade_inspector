@@ -2,7 +2,7 @@
 <package format="2">
   <name>wtb_control</name>
   <version>0.1.0</version>
-  <description>Unified tower and blade velocity control with a separate mission FSM.</description>
+  <description>Tower and blade velocity controller with a separate mission FSM.</description>
 
   <maintainer email="2419891784@qq.com">byz</maintainer>
   <license>BSD-3-Clause</license>

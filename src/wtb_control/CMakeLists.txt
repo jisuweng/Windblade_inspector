@@ -26,10 +26,10 @@ include_directories(
   ${EIGEN3_INCLUDE_DIRS}
 )
 
-add_executable(unified_velocity_controller_node
-  src/unified_velocity_controller_node.cpp
+add_executable(controller_node
+  src/controller_node.cpp
 )
-target_link_libraries(unified_velocity_controller_node ${catkin_LIBRARIES})
+target_link_libraries(controller_node ${catkin_LIBRARIES})
 
 add_executable(inspection_mission_fsm_node
   src/inspection_mission_fsm_node.cpp
@@ -44,7 +44,7 @@ if(CATKIN_ENABLE_TESTING)
 endif()
 
 install(TARGETS
-  unified_velocity_controller_node
+  controller_node
   inspection_mission_fsm_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
