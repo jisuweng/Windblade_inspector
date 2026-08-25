@@ -321,6 +321,12 @@ FermatHubRefinement::FermatHubRefinement(
   config_.min_ring_radius_m = std::max(2.0 * config_.resolution_m,
                                        config_.min_ring_radius_m);
   config_.ring_candidate_count = std::max(1, config_.ring_candidate_count);
+  config_.locked_radius_neighbor_count =
+      std::max(0, config_.locked_radius_neighbor_count);
+  config_.locked_radius_neighbor_step_m = std::max(
+      0.5 * config_.resolution_m, config_.locked_radius_neighbor_step_m);
+  config_.locked_radius_fallback_failures =
+      std::max(1, config_.locked_radius_fallback_failures);
   config_.min_scale_points_per_blade =
       std::max(3, config_.min_scale_points_per_blade);
   config_.dbscan_min_samples = std::max(1, config_.dbscan_min_samples);
@@ -337,6 +343,7 @@ FermatHubRefinement::FermatHubRefinement(
 
 void FermatHubRefinement::reset() {
   locked_ring_radius_m_ = std::numeric_limits<double>::quiet_NaN();
+  locked_radius_failures_ = 0;
 }
 
 const FermatRefinementConfig& FermatHubRefinement::config() const {
@@ -414,9 +421,8 @@ FermatRefinementResult FermatHubRefinement::refine(
     return result;
   }
   std::vector<double> radii;
-  if (std::isfinite(locked_ring_radius_m_)) {
-    radii.push_back(locked_ring_radius_m_);
-  } else {
+  const bool using_locked_radius = std::isfinite(locked_ring_radius_m_);
+  auto estimateRadii = [&]() -> bool {
     const Eigen::Vector3d axis_point = input.search_origin -
         (input.search_origin - input.plane_reference).dot(normal) * normal;
     std::vector<double> scale;
@@ -434,7 +440,7 @@ FermatRefinementResult FermatHubRefinement::refine(
     if (scale.size() < static_cast<std::size_t>(
                            3 * config_.min_scale_points_per_blade)) {
       result.reason = "cannot infer a model-independent ring radius";
-      return result;
+      return false;
     }
     const double low = std::max(config_.min_ring_radius_m,
                                 percentile(scale, config_.ring_quantile_low));
@@ -452,6 +458,30 @@ FermatRefinementResult FermatHubRefinement::refine(
         return std::abs(left - midpoint) < std::abs(right - midpoint);
       });
     }
+    return true;
+  };
+  if (using_locked_radius) {
+    radii.push_back(locked_ring_radius_m_);
+    if (!config_.strict_ring_radius_lock) {
+      for (int index = 1; index <= config_.locked_radius_neighbor_count;
+           ++index) {
+        const double offset = index * config_.locked_radius_neighbor_step_m;
+        const std::array<double, 2> candidates{{
+            locked_ring_radius_m_ + offset,
+            std::max(config_.min_ring_radius_m,
+                     locked_ring_radius_m_ - offset)}};
+        for (double candidate : candidates) {
+          const bool duplicate = std::any_of(
+              radii.begin(), radii.end(), [&](double known) {
+                return std::abs(candidate - known) <
+                       0.25 * config_.resolution_m;
+              });
+          if (!duplicate) radii.push_back(candidate);
+        }
+      }
+    }
+  } else if (!estimateRadii()) {
+    return result;
   }
   double search_depth = std::max(0.0, distance_to_plane) +
                         config_.search_margin_m;
@@ -539,8 +569,31 @@ FermatRefinementResult FermatHubRefinement::refine(
     }
     return false;
   };
-  if (search(local_indices)) return result;
-  if (local_indices != full_indices && search(full_indices)) return result;
+  if (search(local_indices) ||
+      (local_indices != full_indices && search(full_indices))) {
+    locked_radius_failures_ = 0;
+    return result;
+  }
+  if (using_locked_radius) {
+    ++locked_radius_failures_;
+    if (config_.strict_ring_radius_lock) {
+      std::ostringstream reason;
+      reason << "strictly locked ring radius " << locked_ring_radius_m_
+             << "m had no valid BRI solution";
+      result.reason = reason.str();
+      return result;
+    }
+    if (locked_radius_failures_ >=
+        config_.locked_radius_fallback_failures) {
+      radii.clear();
+      if (!estimateRadii()) return result;
+      if (search(local_indices) ||
+          (local_indices != full_indices && search(full_indices))) {
+        locked_radius_failures_ = 0;
+        return result;
+      }
+    }
+  }
   result.reason = "no single depth/radius produced exactly three valid BRI clusters";
   return result;
 }
@@ -647,6 +700,15 @@ void FermatRefinementFsm::fail(double now_s, const std::string& reason,
 FermatFsmUpdate FermatRefinementFsm::update(
     const FermatFsmContext& context) {
   FermatFsmUpdate result;
+  if (context.fatal_failure &&
+      snapshot_.phase != FermatPhase::GEOMETRY_CONVERGED &&
+      snapshot_.phase != FermatPhase::FAILED_HOLD) {
+    fail(context.now_s,
+         context.failure_detail.empty() ? "fatal refinement failure"
+                                        : context.failure_detail,
+         &result);
+    return result;
+  }
   if (snapshot_.phase != FermatPhase::WAIT_CLIMB_STOP &&
       snapshot_.phase != FermatPhase::GEOMETRY_CONVERGED &&
       snapshot_.phase != FermatPhase::FAILED_HOLD &&
@@ -728,6 +790,7 @@ FermatFsmUpdate FermatRefinementFsm::update(
         transit(FermatPhase::WAIT_FINAL_TARGET_REACHED, context.now_s,
                 "geometry converged; final alignment target", &result);
       } else if (snapshot_.outer_iteration >= config_.max_outer_iterations) {
+        result.publish_geometry = false;
         result.publish_target = false;
         fail(context.now_s,
              "maximum outer iterations reached without convergence", &result);

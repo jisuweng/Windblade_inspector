@@ -23,6 +23,10 @@ struct FermatRefinementConfig {
   double coarse_plane_local_band_m{1.20};
   double max_search_depth_m{0.0};
   int ring_candidate_count{5};
+  int locked_radius_neighbor_count{2};
+  double locked_radius_neighbor_step_m{0.20};
+  int locked_radius_fallback_failures{3};
+  bool strict_ring_radius_lock{false};
   double ring_quantile_low{25.0};
   double ring_quantile_high{60.0};
   double min_ring_radius_m{1.0};
@@ -98,6 +102,7 @@ class FermatHubRefinement {
   FermatRefinementConfig config_;
   double locked_ring_radius_m_{
       std::numeric_limits<double>::quiet_NaN()};
+  int locked_radius_failures_{0};
 };
 
 enum class FermatPhase {
@@ -132,6 +137,7 @@ struct FermatFsmContext {
   bool search_completed{false};
   bool search_succeeded{false};
   bool geometry_converged{false};
+  bool fatal_failure{false};
   std::string failure_detail;
 };
 
