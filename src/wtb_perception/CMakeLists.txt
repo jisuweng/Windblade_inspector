@@ -69,6 +69,14 @@ target_link_libraries(blade_rest_angle_node
   ${catkin_LIBRARIES}
 )
 
+add_executable(tower_profile_node
+  src/nodes/tower_profile_node.cpp
+)
+target_link_libraries(tower_profile_node
+  wtb_perception_core
+  ${catkin_LIBRARIES}
+)
+
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_front_geometry_detector
     test/test_front_geometry_detector.cpp
@@ -120,6 +128,16 @@ if(CATKIN_ENABLE_TESTING)
     )
   endif()
 
+  catkin_add_gtest(test_tower_profile_pipeline
+    test/test_tower_profile_pipeline.cpp
+  )
+  if(TARGET test_tower_profile_pipeline)
+    target_link_libraries(test_tower_profile_pipeline
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
   add_executable(stop_angle_bag_evaluator
     test/停机角bag离线评估.cpp
   )
@@ -142,6 +160,7 @@ install(TARGETS
   front_geometry_node
   fermat_hub_refinement_node
   blade_rest_angle_node
+  tower_profile_node
   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
