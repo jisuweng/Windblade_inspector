@@ -36,6 +36,8 @@ TEST(ControlMath, BrakingSpeedFallsToZeroAtDeadband) {
 }
 
 TEST(ControllerUtils, ClassifiesMissionStates) {
+  EXPECT_TRUE(wc::knownMissionState("INIT"));
+  EXPECT_TRUE(wc::knownMissionState("WAIT_READY"));
   EXPECT_TRUE(wc::knownMissionState("TOWER_CLIMB"));
   EXPECT_TRUE(wc::bladeActiveState("BLADE_YELLOW"));
   EXPECT_TRUE(wc::hubState("HUB_ALIGNMENT"));
