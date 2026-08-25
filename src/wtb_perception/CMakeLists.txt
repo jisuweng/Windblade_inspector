@@ -38,6 +38,7 @@ add_library(wtb_perception_core
   src/front_geometry_detector.cpp
   src/fermat_hub_refinement.cpp
   src/blade_rest_angle_estimator.cpp
+  src/tower/tower_profile_estimator.cpp
 )
 target_link_libraries(wtb_perception_core ${catkin_LIBRARIES})
 
@@ -81,6 +82,16 @@ if(CATKIN_ENABLE_TESTING)
   )
   if(TARGET test_rotor_geometry_algorithms)
     target_link_libraries(test_rotor_geometry_algorithms
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
+  catkin_add_gtest(test_tower_profile_estimator
+    test/test_tower_profile_estimator.cpp
+  )
+  if(TARGET test_tower_profile_estimator)
+    target_link_libraries(test_tower_profile_estimator
       wtb_perception_core
       ${catkin_LIBRARIES}
     )
