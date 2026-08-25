@@ -119,12 +119,13 @@ BagData loadBag(const std::string& path) {
   BagData output;
   rosbag::Bag bag;
   bag.open(path, rosbag::bagmode::Read);
-  output.start_s = bag.getBeginTime().toSec();
-  output.end_s = bag.getEndTime().toSec();
   const std::vector<std::string> topics{
       "/wtb/cloud_without_tower", "/wtb/odom",
       "/wtb/front_geometry_stop", "/wtb/climb/stop"};
+  rosbag::View full_view(bag);
   rosbag::View view(bag, rosbag::TopicQuery(topics));
+  output.start_s = full_view.getBeginTime().toSec();
+  output.end_s = full_view.getEndTime().toSec();
   for (const rosbag::MessageInstance& message : view) {
     const std::string topic = message.getTopic();
     if (topic == "/wtb/cloud_without_tower") {
@@ -268,8 +269,12 @@ TrialResult replay(const BagData& bag, const std::uint32_t seed) {
 
   const double beginning_s = std::max(
       bag.start_s + kBurnInS, bag.odometry.front().header_stamp_s);
-  const double ending_s = std::min(
-      bag.end_s, bag.odometry.back().header_stamp_s);
+  double ending_s = std::min(bag.end_s, bag.odometry.back().header_stamp_s);
+  // 旧控制器发出stop后，后续轨迹已经受到制动动作影响，不能作为新控制器
+  // 的反事实输入。停机位置对比只回放到旧系统的首次stop时刻。
+  if (std::isfinite(bag.recorded_stop_s)) {
+    ending_s = std::min(ending_s, bag.recorded_stop_s);
+  }
   std::size_t cloud_begin = 0;
   std::size_t cloud_end = 0;
   std::vector<double> runtimes;
