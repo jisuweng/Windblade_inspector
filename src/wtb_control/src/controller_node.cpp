@@ -1,15 +1,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <fcntl.h>
-#include <iomanip>
 #include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
-#include <sys/ioctl.h>
-#include <unordered_set>
-#include <unistd.h>
 #include <vector>
 
 #include <Eigen/Core>
@@ -34,126 +29,32 @@
 #include <visualization_msgs/MarkerArray.h>
 
 #include "wtb_control/control_math.hpp"
+#include "wtb_control/controller_config.hpp"
+#include "wtb_control/controller_types.hpp"
+#include "wtb_control/controller_utils.hpp"
+#include "wtb_control/pid.hpp"
+#include "wtb_control/terminal_dashboard.hpp"
 
 namespace wc = wtb_control;
+using wc::bladeActiveState;
+using wc::finiteScalar;
+using wc::finiteVector;
+using wc::hubState;
+using wc::kControlPointsNamespace;
+using wc::kFlightPointsNamespace;
+using wc::kPi;
+using wc::kVectorEpsilon;
+using wc::knownMissionState;
+using wc::normalizedFrame;
+using wc::pointVector;
+using wc::sameIdentity;
+using wc::yawFromQuaternion;
 
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kVectorEpsilon = 1.0e-8;
-constexpr const char* kControlPointsNamespace = "standalone_control_points";
-constexpr const char* kFlightPointsNamespace = "standalone_flight_points";
-
-bool finiteScalar(const double value) { return std::isfinite(value); }
-
-bool finiteVector(const Eigen::Vector3d& value) {
-  return value.array().isFinite().all();
-}
-
-std::string normalizedFrame(const std::string& frame) {
-  return (!frame.empty() && frame.front() == '/') ? frame.substr(1) : frame;
-}
-
-double yawFromQuaternion(const geometry_msgs::Quaternion& quaternion) {
-  const double norm = std::sqrt(
-      quaternion.x * quaternion.x + quaternion.y * quaternion.y +
-      quaternion.z * quaternion.z + quaternion.w * quaternion.w);
-  if (!finiteScalar(norm) || norm <= 1.0e-9) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  const double x = quaternion.x / norm;
-  const double y = quaternion.y / norm;
-  const double z = quaternion.z / norm;
-  const double w = quaternion.w / norm;
-  return std::atan2(2.0 * (w * z + x * y),
-                    1.0 - 2.0 * (y * y + z * z));
-}
-
-Eigen::Vector3d pointVector(const geometry_msgs::Point& point) {
-  return Eigen::Vector3d(point.x, point.y, point.z);
-}
-
-bool sameIdentity(const std_msgs::Header& lhs, const std_msgs::Header& rhs) {
-  return lhs.seq == rhs.seq && lhs.stamp == rhs.stamp &&
-         normalizedFrame(lhs.frame_id) == normalizedFrame(rhs.frame_id);
-}
-
-bool knownMissionState(const std::string& state) {
-  static const std::unordered_set<std::string> states{
-      "TOWER_CLIMB",          "HUB_ESTIMATION_HOLD",
-      "HUB_ALIGNMENT",       "HUB_DISTANCE_HOLD",
-      "BLADE_WAIT_READY",    "BLADE_BBOX_BUILD",
-      "BLADE_APPROACH",      "BLADE_YELLOW",
-      "BLADE_YELLOW_TO_RED", "BLADE_RED",
-      "BLADE_RED_TO_PURPLE", "BLADE_PURPLE",
-      "BLADE_PURPLE_TO_BLUE", "BLADE_BLUE",
-      "BLADE_RETURN",        "INSPECTION_FINISHED",
-      "INSPECTION_ERROR"};
-  return states.count(state) > 0;
-}
-
-bool bladeActiveState(const std::string& state) {
-  static const std::unordered_set<std::string> states{
-      "BLADE_APPROACH",      "BLADE_YELLOW",
-      "BLADE_YELLOW_TO_RED", "BLADE_RED",
-      "BLADE_RED_TO_PURPLE", "BLADE_PURPLE",
-      "BLADE_PURPLE_TO_BLUE", "BLADE_BLUE",
-      "BLADE_RETURN"};
-  return states.count(state) > 0;
-}
-
-bool hubState(const std::string& state) {
-  return state == "HUB_ESTIMATION_HOLD" || state == "HUB_ALIGNMENT" ||
-         state == "HUB_DISTANCE_HOLD";
-}
-
-class Pid {
- public:
-  void configure(const double kp, const double ki, const double kd,
-                 const double integral_limit) {
-    kp_ = kp;
-    ki_ = ki;
-    kd_ = kd;
-    integral_limit_ = std::abs(integral_limit);
-    reset();
-  }
-
-  void reset() {
-    integral_ = 0.0;
-    previous_error_ = 0.0;
-    have_previous_ = false;
-  }
-
-  double update(const double error, const double dt) {
-    const double safe_dt = std::max(0.0, dt);
-    const double derivative =
-        (!have_previous_ || safe_dt <= 1.0e-6)
-            ? 0.0
-            : (error - previous_error_) / safe_dt;
-    integral_ = wc::clamp(integral_ + error * safe_dt, -integral_limit_,
-                          integral_limit_);
-    previous_error_ = error;
-    have_previous_ = true;
-    return kp_ * error + ki_ * integral_ + kd_ * derivative;
-  }
-
- private:
-  double kp_{0.0};
-  double ki_{0.0};
-  double kd_{0.0};
-  double integral_limit_{0.0};
-  double integral_{0.0};
-  double previous_error_{0.0};
-  bool have_previous_{false};
-};
-
-}  // namespace
-
-class ControllerNode {
+class ControllerNode : private wc::ControllerConfig {
  public:
   ControllerNode() : nh_(), private_nh_("~") {
-    loadParameters();
-    initializeDashboard();
+    loadParameters(private_nh_);
+    dashboard_.initialize(status_dashboard_requested_);
     distance_pid_.configure(tower_kp_, tower_ki_, tower_kd_,
                             tower_integral_limit_);
 
