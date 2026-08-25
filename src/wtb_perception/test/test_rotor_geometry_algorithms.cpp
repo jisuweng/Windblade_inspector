@@ -87,6 +87,21 @@ TEST(FermatHubRefinement, AlignsPermutedStableDirections) {
   }
 }
 
+TEST(FermatHubRefinement, EnforcesRequiredColoredFrontReference) {
+  wp::FermatRefinementConfig config;
+  config.validate_front_directions = true;
+  config.require_front_direction_reference = true;
+  wp::FermatHubRefinement refinement(config);
+  wp::FermatRefinementInput input;
+  input.coarse_normal = Eigen::Vector3d::UnitX();
+  input.plane_reference = Eigen::Vector3d::Zero();
+  input.search_origin = Eigen::Vector3d(5.0, 0.0, 0.0);
+  const wp::FermatRefinementResult result = refinement.refine(input);
+  EXPECT_FALSE(result.success);
+  EXPECT_EQ(result.reason,
+            "three colored front-stage blade directions are unavailable");
+}
+
 TEST(FermatRefinementFsm, RequiresFreshMapAfterCoarseGeometry) {
   wp::FermatFsmConfig config;
   config.require_climb_stop = false;

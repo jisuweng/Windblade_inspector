@@ -93,6 +93,14 @@ if(CATKIN_ENABLE_TESTING)
     wtb_perception_core
     ${catkin_LIBRARIES}
   )
+
+  add_executable(stop_position_bag_evaluator
+    test/停机位置bag离线评估.cpp
+  )
+  target_link_libraries(stop_position_bag_evaluator
+    wtb_perception_core
+    ${catkin_LIBRARIES}
+  )
 endif()
 
 install(TARGETS
