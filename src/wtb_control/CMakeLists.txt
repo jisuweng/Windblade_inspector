@@ -28,6 +28,8 @@ include_directories(
 
 add_executable(controller_node
   src/controller_node.cpp
+  src/tower_controller.cpp
+  src/blade_controller.cpp
 )
 target_link_libraries(controller_node ${catkin_LIBRARIES})
 
