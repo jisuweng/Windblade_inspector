@@ -160,7 +160,8 @@ sensor_msgs::PointCloud2 subsetCloud(const sensor_msgs::PointCloud2& input,
 class TowerProfileNode {
  public:
   TowerProfileNode()
-      : private_node_("~"), pipeline_(loadPipelineConfig()),
+      : private_node_("~"), pipeline_config_(loadPipelineConfig()),
+        pipeline_(pipeline_config_),
         axis_generation_(randomGeneration()) {
     loadInterfaceConfig();
     output_pub_ = node_.advertise<sensor_msgs::PointCloud2>(output_topic_, 1);
@@ -609,7 +610,7 @@ class TowerProfileNode {
 
   ros::NodeHandle node_;
   ros::NodeHandle private_node_;
-  TowerPipelineConfig pipeline_config_{loadPipelineConfig()};
+  TowerPipelineConfig pipeline_config_;
   TowerProfilePipeline pipeline_;
   std::mutex mutex_;
   ros::Publisher output_pub_;
