@@ -6,6 +6,8 @@
 
 #include <Eigen/Core>
 
+#include <ros/time.h>
+
 namespace wtb_control {
 
 struct ControlReference {
@@ -17,6 +19,20 @@ struct ControlReference {
   double position_error{std::numeric_limits<double>::quiet_NaN()};
   std::string source{"HOLD"};
   std::string detail;
+};
+
+struct VehicleStateSnapshot {
+  bool have_odom{false};
+  bool odom_fresh{false};
+  Eigen::Vector3d odom_position{Eigen::Vector3d::Zero()};
+  double odom_yaw{0.0};
+  std::string odom_frame;
+  ros::Time odom_received;
+};
+
+struct ControlCommand {
+  Eigen::Vector3d linear{Eigen::Vector3d::Zero()};
+  double yaw_rate{0.0};
 };
 
 struct FrontPlane {

@@ -27,6 +27,7 @@ include_directories(
 )
 
 add_executable(controller_node
+  src/command_limiter.cpp
   src/controller_node.cpp
   src/tower_controller.cpp
   src/blade_controller.cpp
@@ -47,6 +48,14 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_control_math test/test_control_math.cpp)
   if(TARGET test_control_math)
     target_link_libraries(test_control_math ${catkin_LIBRARIES})
+  endif()
+
+  catkin_add_gtest(test_command_limiter
+    test/test_command_limiter.cpp
+    src/command_limiter.cpp
+  )
+  if(TARGET test_command_limiter)
+    target_link_libraries(test_command_limiter ${catkin_LIBRARIES})
   endif()
 
   catkin_add_gtest(test_mission_fsm

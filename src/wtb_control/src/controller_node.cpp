@@ -20,6 +20,16 @@ ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
   dashboard_.initialize(status_dashboard_requested_);
   distance_pid_.configure(tower_kp_, tower_ki_, tower_kd_,
                           tower_integral_limit_);
+  CommandLimiterConfig limiter_config;
+  limiter_config.map_to_output_yaw = map_to_output_yaw_;
+  limiter_config.max_horizontal_speed = max_horizontal_speed_;
+  limiter_config.max_vertical_speed = max_vertical_speed_;
+  limiter_config.max_linear_speed = max_linear_speed_;
+  limiter_config.max_linear_acceleration = max_linear_acceleration_;
+  limiter_config.yaw_kp = yaw_kp_;
+  limiter_config.max_yaw_rate = max_yaw_rate_;
+  limiter_config.max_yaw_acceleration = max_yaw_acceleration_;
+  command_limiter_.configure(limiter_config);
 
   command_pub_ = nh_.advertise<geometry_msgs::Twist>(command_topic_, 1);
   reference_valid_pub_ =
@@ -165,8 +175,7 @@ void ControllerNode::missionStatusCallback(
   have_epoch_ = true;
   authority_phase_ = "PREPARE_HOLD";
   authority_phase_started_ = epoch_received_;
-  last_command_linear_.setZero();
-  last_command_yaw_rate_ = 0.0;
+  command_limiter_.reset();
   distance_pid_.reset();
   hub_arrival_started_ = ros::Time(0);
   blade_reference_acquired_ = false;
@@ -251,44 +260,13 @@ void ControllerNode::publishReadyLocked(const bool ready) {
 void ControllerNode::publishCommandLocked(const Reference& reference,
                                           const double dt,
                                           const bool force_hold) {
+  const ControlCommand command =
+      command_limiter_.compute(reference, odom_yaw_, dt, force_hold);
   geometry_msgs::Twist message;
-  if (force_hold || reference.hard_hold || !reference.valid) {
-    last_command_linear_.setZero();
-    last_command_yaw_rate_ = 0.0;
-    command_pub_.publish(message);
-    return;
-  }
-
-  Eigen::Vector3d desired = rotateZ(reference.velocity_map, map_to_output_yaw_);
-  Eigen::Vector2d horizontal = desired.head<2>();
-  horizontal = limitNorm(horizontal, max_horizontal_speed_);
-  desired.x() = horizontal.x();
-  desired.y() = horizontal.y();
-  desired.z() = clamp(desired.z(), -max_vertical_speed_, max_vertical_speed_);
-  desired = limitNorm(desired, max_linear_speed_);
-  if (!finiteVector(desired)) {
-    last_command_linear_.setZero();
-    last_command_yaw_rate_ = 0.0;
-    command_pub_.publish(message);
-    return;
-  }
-  last_command_linear_ = rateLimitVector(
-      last_command_linear_, desired, max_linear_acceleration_, dt);
-
-  double desired_yaw_rate = 0.0;
-  if (reference.has_yaw && finiteScalar(reference.desired_yaw_map) &&
-      finiteScalar(odom_yaw_)) {
-    desired_yaw_rate = clamp(
-        yaw_kp_ * wrapAngle(reference.desired_yaw_map - odom_yaw_),
-        -max_yaw_rate_, max_yaw_rate_);
-  }
-  last_command_yaw_rate_ = rateLimitScalar(
-      last_command_yaw_rate_, desired_yaw_rate, max_yaw_acceleration_, dt);
-
-  message.linear.x = last_command_linear_.x();
-  message.linear.y = last_command_linear_.y();
-  message.linear.z = last_command_linear_.z();
-  message.angular.z = last_command_yaw_rate_;
+  message.linear.x = command.linear.x();
+  message.linear.y = command.linear.y();
+  message.linear.z = command.linear.z();
+  message.angular.z = command.yaw_rate;
   command_pub_.publish(message);
 }
 
@@ -310,9 +288,11 @@ void ControllerNode::publishStatusLocked(const std::string& phase,
          << "\n"
          << "blade: " << current_blade_id_ << "\n"
          << "output: " << command_topic_ << "\n"
-         << "command xyz/yaw_rate: " << last_command_linear_.x() << " "
-         << last_command_linear_.y() << " " << last_command_linear_.z()
-         << " / " << last_command_yaw_rate_ << "\n";
+         << "command xyz/yaw_rate: "
+         << command_limiter_.lastCommandLinear().x() << " "
+         << command_limiter_.lastCommandLinear().y() << " "
+         << command_limiter_.lastCommandLinear().z() << " / "
+         << command_limiter_.lastCommandYawRate() << "\n";
   if (reference != nullptr) {
     stream << "source: " << reference->source << "\n"
            << "position_error: " << reference->position_error << "\n";
@@ -342,8 +322,8 @@ DashboardSnapshot ControllerNode::dashboardSnapshotLocked(
     snapshot.position = odom_position_;
     snapshot.yaw = odom_yaw_;
   }
-  snapshot.command = last_command_linear_;
-  snapshot.yaw_rate = last_command_yaw_rate_;
+  snapshot.command = command_limiter_.lastCommandLinear();
+  snapshot.yaw_rate = command_limiter_.lastCommandYawRate();
   snapshot.error = reference == nullptr
                        ? std::numeric_limits<double>::quiet_NaN()
                        : reference->position_error;
@@ -468,8 +448,7 @@ void ControllerNode::watchdogCallback(const ros::WallTimerEvent&) {
   }
   geometry_msgs::Twist zero;
   command_pub_.publish(zero);
-  last_command_linear_.setZero();
-  last_command_yaw_rate_ = 0.0;
+  command_limiter_.reset();
   if (!watchdog_holding_) {
     publishReferenceValidityLocked(false, ros::Time::now());
     publishStatusLocked("WATCHDOG_HOLD", "odometry receive stream stopped",

@@ -19,6 +19,7 @@
 #include <wtb_interfaces/MissionStatus.h>
 
 #include "wtb_control/controller_config.hpp"
+#include "wtb_control/command_limiter.hpp"
 #include "wtb_control/controller_types.hpp"
 #include "wtb_control/pid.hpp"
 #include "wtb_control/terminal_visualizer.hpp"
@@ -166,8 +167,7 @@ class ControllerNode : private ControllerConfig {
   std::string hierarchy_blade_segment_{"--"};
   std::string hierarchy_fault_reason_{"--"};
 
-  Eigen::Vector3d last_command_linear_{Eigen::Vector3d::Zero()};
-  double last_command_yaw_rate_{0.0};
+  CommandLimiter command_limiter_;
   ros::Time last_loop_time_;
   ros::Time last_status_time_;
   ros::Time last_service_request_;
