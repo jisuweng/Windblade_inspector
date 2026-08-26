@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
 
@@ -33,6 +34,14 @@ struct VehicleStateSnapshot {
 struct ControlCommand {
   Eigen::Vector3d linear{Eigen::Vector3d::Zero()};
   double yaw_rate{0.0};
+};
+
+struct HubControlResult {
+  ControlReference reference;
+  bool target_reached_ack_due{false};
+  std::uint32_t target_sequence{0};
+  ros::Time target_stamp;
+  std::string target_frame;
 };
 
 struct FrontPlane {
