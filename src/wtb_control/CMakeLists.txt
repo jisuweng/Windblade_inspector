@@ -69,6 +69,15 @@ if(CATKIN_ENABLE_TESTING)
     add_dependencies(test_tower_hub_controllers ${catkin_EXPORTED_TARGETS})
   endif()
 
+  catkin_add_gtest(test_blade_controller
+    test/test_blade_controller.cpp
+    src/blade_controller.cpp
+  )
+  if(TARGET test_blade_controller)
+    target_link_libraries(test_blade_controller ${catkin_LIBRARIES})
+    add_dependencies(test_blade_controller ${catkin_EXPORTED_TARGETS})
+  endif()
+
   catkin_add_gtest(test_mission_fsm
     test/test_mission_fsm.cpp
     src/mission_fsm.cpp

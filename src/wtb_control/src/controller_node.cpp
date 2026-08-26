@@ -56,6 +56,16 @@ ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
   hub_config.same_id_yaw_tolerance =
       same_id_yaw_tolerance_deg_ * kPi / 180.0;
   hub_controller_.configure(hub_config);
+
+  BladeControllerConfig blade_config;
+  blade_config.position_kp = blade_position_kp_;
+  blade_config.arrival_radius = blade_arrival_radius_;
+  blade_config.yaw_offset = blade_yaw_offset_;
+  blade_config.points_timeout = blade_points_timeout_;
+  blade_config.max_target_distance = blade_max_target_distance_;
+  blade_config.max_linear_speed = max_linear_speed_;
+  blade_controller_.configure(blade_config);
+
   CommandLimiterConfig limiter_config;
   limiter_config.map_to_output_yaw = map_to_output_yaw_;
   limiter_config.max_horizontal_speed = max_horizontal_speed_;
@@ -274,9 +284,7 @@ void ControllerNode::missionStatusCallback(
   command_limiter_.reset();
   tower_controller_.resetForAuthorityChange();
   hub_controller_.resetForAuthorityChange();
-  blade_reference_acquired_ = false;
-  blade_fault_reported_ = false;
-  have_blade_points_ = false;
+  blade_controller_.resetForAuthorityChange();
   if (mission_state_ == "TOWER_CLIMB") {
     tower_controller_.resetForTowerClimbEntry();
   }
@@ -343,7 +351,16 @@ ControllerNode::Reference ControllerNode::selectReferenceLocked(
     return result.reference;
   }
   if (bladeActiveState(mission_state_)) {
-    return bladeReferenceLocked(now);
+    const BladeControlResult result = blade_controller_.computeReference(
+        vehicleSnapshotLocked(now), now, epoch_, epoch_entered_,
+        current_blade_id_);
+    if (result.fault_due) {
+      std_msgs::String message;
+      message.data = "epoch=" + std::to_string(result.fault_epoch) + " " +
+                     result.fault_text;
+      fault_pub_.publish(message);
+    }
+    return result.reference;
   }
   Reference hold;
   hold.valid = true;
