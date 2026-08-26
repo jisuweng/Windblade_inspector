@@ -3,6 +3,7 @@
 > **目标**：在有限 Codex 周额度内，优先完成影响系统长期可维护性的核心重构。  
 > **使用方式**：本文件不是让 Codex 一次性执行。每个 `Ticket` 必须在**新的 Codex 对话**中单独执行，完成后 Git commit，然后停止。  
 > **核心原则**：Codex 只做施工，不承担项目总体架构决策。发现超出当前 Ticket 的问题，只记录到 Follow-up，不得顺手处理。
+> **2026-08-26 修订**：Blade 后续生产 Core 以 C++ 为目标；已抽出的 Python `BladeBBoxTracker` 仅作为迁移参考与 A/B 基线，不再继续投资 Python Core 重构。
 
 ---
 
@@ -16,7 +17,7 @@
 A. Tower Python 主链退出
 B. 正式 ROS 控制接口形成
 C. wtb_control 不再是逻辑巨类
-D. Blade 感知 / 规划职责分开
+D. Blade ACTIVE 感知 / 规划 Core 直接迁入 C++，Python 退为参考实现
 E. 一次完整系统回归
 ```
 
@@ -141,6 +142,8 @@ AGENTS.md
 8. Internal algorithms should use direct function calls; do not create ROS topics for same-process pipeline steps.
 9. State ownership must be unique.
 10. Managers coordinate modules; they do not implement low-level algorithms.
+11. For Blade, ACTIVE Python algorithms are migration references only; the final production Perception/Planning Core is C++.
+12. Code classified as `LEGACY_UNUSED` must not be migrated, modernized, or tested unless a later deletion ticket explicitly requires verification.
 
 ## Refactoring Rules
 
@@ -216,7 +219,7 @@ Then STOP.
 - FSM 状态所有权重构
 - Tower Pipeline 迁移
 - ControllerNode 逻辑拆分
-- Blade perception/planning 分离
+- Blade ACTIVE perception/planning 从 Python 参考实现直接迁为 C++ Core
 ```
 
 ## 禁止默认使用更高推理
@@ -986,239 +989,741 @@ ERROR
 
 ---
 
-# 10. Blade 主线
+# 10. Blade 主线（2026-08-26：C++ 迁移修订版）
 
 ---
 
-## Ticket E1：Blade 大脚本职责审计
+## 10.0 本阶段架构决策
 
-**P0 / MEDIUM / 低**
+Blade 后续不再采用：
 
-READ ONLY。
+```text
+Python 大脚本
+→ Python Core 重构
+→ 再翻译 C++
+```
 
-分析：
+改为：
+
+```text
+ACTIVE Python 行为
+        │
+        ├── 作为 reference / characterization oracle
+        ▼
+C++ Core
+        │
+        ▼
+薄 ROS Node
+```
+
+目的：避免同一算法迁移两次，节省 Codex 额度。
+
+### 最终生产目标
+
+```text
+/wtb/cloud_without_tower
+        │
+        ▼
+BladeBBoxTracker C++          [wtb_perception]
+        │
+        ├── BladeGeometry C++
+        └── accumulated blade cloud
+        │
+        ▼
+BladePathPlanner C++          [wtb_planning]
+        │
+        ▼
+InspectionPathArray / 正式路径契约
+        │
+        ▼
+BladeExecutor（仅在 E9 确认确实缺失时迁 C++）
+        │
+        ▼
+ActivePointPair
+        │
+        ▼
+wtb_control::ControlManager
+        │
+        ▼
+wtb_control::BladeController
+        │
+        ▼
+CommandLimiter
+```
+
+### Python 定位
+
+迁移期间：
+
+```text
+blade_bbox_inspection_planner.py       = REFERENCE / ROS compatibility
+blade_bbox_tracker.py                  = REFERENCE IMPLEMENTATION
+blade_control_flight_point_generator.py= ACTIVE Snake 的迁移参考 + legacy 容器
+blade_bbox_inspection_flight_controller.py
+                                      = execution 行为参考，不得重新实现飞行控制律
+```
+
+C++ A/B 通过后，相应 Python 生产入口改为：
+
+```text
+REFERENCE_ONLY
+```
+
+### Legacy 规则
+
+E1 已确认的 `LEGACY_UNUSED`：
+
+```text
+BladeControlFlightPointGenerator legacy class
+_smooth_controls
+_polyline_samples
+_transition_local_path
+不可达/历史 transition 分支
+_planner_enable_callback
+```
+
+后续统一：
+
+```text
+不迁移
+不重构
+不优化
+不补算法测试
+不为其设计 C++ API
+```
+
+只在最终回归通过后由 `I4 Legacy 清退` 物理删除。
+
+---
+
+## 已完成：E1 Blade 大脚本职责审计
+
+**状态：DONE**
+
+已确认最小业务 Core：
+
+```text
+BladeGeometry
+BladeBBoxTracker
+BladePathPlanner
+```
+
+不单拆：
+
+```text
+BladeObservationAccumulator
+BladeTransitionPlanner
+```
+
+原因：累积状态属于 BBox 生命周期；活动 transition 与主路径端点、缓存和活动索引强耦合。
+
+当前 ACTIVE 规划权威实现：
+
+```text
+BladeSnakePathGenerator
+```
+
+当前 `/inspection_paths` 仅为可视化中心线，不是正式执行路径。
+
+---
+
+## 已完成：E2 Python `BladeGeometry` 契约覆盖
+
+**状态：DONE**
+
+现有 Python `BladeGeometry` 保留为跨语言语义参考。
+
+冻结映射：
+
+```text
+BladeBBox.e_long      → u_span
+BladeBBox.e_width     → u_chord
+BladeBBox.e_thickness → u_normal
+```
+
+要求：
+
+```text
+不归一化
+不翻转
+不修正轴
+不重排边界
+frame/time 语义保持
+物理边界与 flight 边界严格分开
+```
+
+---
+
+## 已完成：E3 Python `BladeBBoxTracker` 最小抽取
+
+**状态：DONE / MIGRATION REFERENCE**
+
+当前 `blade_bbox_tracker.py` 已集中 ACTIVE 几何状态：
+
+```text
+初始云累计
+体素降采样
+累计叶片点
+BBox 初始化/更新
+continuous frontier
+s_max 平滑
+root / local axis
+黄色 observation correction
+freeze / finish
+blade switch reset
+```
+
+从现在起：
+
+```text
+不要继续美化 Python Tracker
+不要继续拆 Python helper
+不要做 Python 性能优化
+```
+
+它的用途是让后续 C++ 迁移不再面对整个 ROS 大脚本。
+
+---
+
+## Ticket E4-CXX：建立 C++ `BladeGeometry` + ROS Converter
+
+**P0 / LOW / 低**
+
+### 目标
+
+在 `wtb_perception` 中建立纯 C++：
+
+```text
+BladeGeometry
+```
+
+以及：
+
+```text
+fans_move::BladeBBox
+        ⇅
+wtb_perception::BladeGeometry
+```
+
+### 数据源
+
+以当前 Python `BladeGeometry` 和现有双向转换为语义金标准，不重新设计字段。
+
+至少保持：
+
+```text
+blade_id
+frame_id
+stamp
+origin
+u_span
+u_chord
+u_normal
+physical bounds
+flight bounds
+valid
+stable
+frozen
+status
+两个现有业务时间戳
+```
+
+### C++ 约束
+
+优先：
+
+```text
+Eigen::Vector3d
+纯时间值类型 (sec,nsec)
+```
+
+`BladeGeometry` Core 不依赖：
+
+```text
+NodeHandle
+Publisher/Subscriber
+Marker
+PointCloud2
+fans_move message
+```
+
+ROS message 只存在 converter 边界。
+
+### 禁止
+
+```text
+迁 BladeBBoxTracker
+修改 Python runtime
+修改轴符号/边界
+新建 ROS msg
+新建 package
+```
+
+### 验收
+
+```text
+BladeBBox → C++ BladeGeometry → BladeBBox 无损语义 round-trip
+Python/C++ 字段语义一致
+```
+
+### 测试预算
+
+```text
+最多 2 build
+1 次 focused C++ test
+0 bag
+```
+
+---
+
+## Ticket E5-CXX：迁移 `BladeBBoxTracker` Core
+
+**P0 / MEDIUM / 高**
+
+> Blade 感知阶段最大的代码 Ticket。
+
+### Reference
+
+只以：
+
+```text
+wtb_perception/blade_bbox_tracker.py
++
+现有 ACTIVE 节点行为
+```
+
+作为迁移参考。
+
+不要重新从 2000+ 行 ROS 脚本中发散设计。
+
+### C++ 目标
+
+```text
+wtb_perception/
+├── include/wtb_perception/blade/blade_bbox_tracker.hpp
+└── src/blade/blade_bbox_tracker.cpp
+```
+
+### 迁移 ACTIVE Core
+
+```text
+初始化多帧累计
+voxel/downsample
+累计可见叶片点
+root seed/window
+adaptive root start
+initial bbox
+span orientation
+continuous frontier
+s_max update/smoothing
+cross bounds
+bbox incremental update
+current geometry
+yellow observation correction
+freeze/stable/status
+finish
+blade switch/reset
+flight-bound lock
+```
+
+### 正式输出
+
+```text
+BladeGeometry C++
++
+numeric accumulated blade cloud
+```
+
+### 严禁
+
+```text
+迁 ROS publisher/subscriber
+迁 Marker
+迁 Snake/path
+迁 legacy
+顺手优化 NumPy→C++ 数学
+改变阈值
+改变更新顺序
+改变 axis sign
+```
+
+### Characterization
+
+优先使用固定数值 fixture：
+
+```text
+same input
+   ├── Python reference
+   └── C++ tracker
+          ↓
+compare
+origin / axes / bounds / status / freeze / finish / yellow correction
+```
+
+不要求逐行实现一致，只要求行为语义和数值容差一致。
+
+### 测试预算
+
+```text
+最多 2 build
+1 次 focused test
+0 full bag
+```
+
+---
+
+## Ticket E6-CXX：建立 C++ Blade BBox ROS Node + 短 A/B + 切生产入口
+
+**P0 / MEDIUM / 中高**
+
+### 目标
+
+建立薄 Node：
+
+```text
+ROS input
+   ↓
+BladeBBoxTracker C++
+   ↓
+BladeGeometry C++
+   ↓
+现有 ROS contract
+```
+
+保持：
+
+```text
+/blade_bbox/state
+/blade_points
+现有 Marker/debug topic
+现有 FSM/upstream topic
+```
+
+message/type/topic 不改。
+
+### Node 只负责
+
+```text
+ROS callback
+message conversion
+frame/time gate
+调用 Tracker
+BladeBBox converter
+PointCloud2 输出
+Marker/debug
+```
+
+### A/B
+
+只做短窗口或固定输入，对比：
+
+```text
+Python reference
+vs
+C++ node
+```
+
+重点：
+
+```text
+initialization
+origin
+axes
+physical bounds
+flight bounds
+status/freeze/finish
+/blade_points 空间语义
+```
+
+不要追求：
+
+```text
+逐帧毫秒时间完全一致
+bit-level 一致
+点顺序完全一致（若集合语义不要求）
+```
+
+### 通过后
+
+正式 launch/config 切到 C++ Node，并把：
 
 ```text
 blade_bbox_inspection_planner.py
+blade_bbox_tracker.py
+```
+
+标记为：
+
+```text
+REFERENCE_ONLY
+```
+
+但暂不删除。
+
+---
+
+## Ticket E7-CXX：建立 C++ `BladePathPlanner`
+
+**P0 / MEDIUM / 高**
+
+> 只迁 E1 确认的 ACTIVE Snake，不救任何 legacy。
+
+### Package
+
+如果当前没有合适 Planning package，可在本 Ticket 创建：
+
+```text
+wtb_planning
+```
+
+但必须同时放入真实 `BladePathPlanner` Core；禁止只创建空 package 占位。
+
+### 输入
+
+```text
+BladeGeometry
+accumulated blade cloud
+path request
+active point/index feedback
+transition start/context
+```
+
+### 输出
+
+保持当前执行语义所需的数据：
+
+```text
+InspectionPath / InspectionPathArray 等现有正式路径结构
+```
+
+在接口迁移前不要为了“纯 C++”新造消息。
+
+### 只迁 ACTIVE
+
+```text
+黄/红/紫/蓝主 Snake path
+_requested_transition_local_path
+二次 Bezier 相邻换面
+return_to_hub_front 活动逻辑
+clearance
+surface observation point
+flight point offset/validation
+tip probe
+executed-prefix locking
+rolling path cache
+```
+
+### 明确不迁
+
+```text
+BladeControlFlightPointGenerator legacy class
+_smooth_controls
+_polyline_samples
+_transition_local_path
+已提前 return 的旧椭圆换面分支
+其他 E1 标记 LEGACY_UNUSED
+```
+
+### 禁止
+
+```text
+修改路径顺序
+修改四色语义
+修改首尾方向
+修改 transition 连续性
+修改净空参数
+修改 tip probe 参数
+控制 PX4
+```
+
+### Characterization
+
+固定 `BladeGeometry + blade cloud + request`，比较 Python ACTIVE Snake 与 C++：
+
+```text
+path count
+path id
+point ordering
+flight_point
+observation_point
+progress_s
+transition endpoint
+prefix lock
+```
+
+---
+
+## Ticket E8-CXX：BladePathPlanner ROS Node + 短 A/B + 切生产入口
+
+**P0 / MEDIUM / 中高**
+
+### 目标
+
+把：
+
+```text
 blade_control_flight_point_generator.py
 ```
 
-必须把每个方法归入：
+的 ROS Adapter 职责换成 C++ Node。
+
+目标链：
 
 ```text
-Blade Perception
-Blade Geometry Tracking
-Blade Planning
-Path Transition
-Visualization
-ROS Adapter
-Legacy
+BladeBBox / BladeGeometry ROS input
+/blade_points
+path request
+active index feedback
+        ↓
+BladePathPlanner C++
+        ↓
+/blade_inspection/paths InspectionPathArray
 ```
 
-输出：
+保持当前下游 contract。
+
+### 通过后
 
 ```text
-docs/blade_migration_map.md
+blade_control_flight_point_generator.py
 ```
+
+整体标记：
+
+```text
+REFERENCE_ONLY
+```
+
+旧 `generation_mode=legacy` 不再进入正式运行链。
+
+暂不物理删除，等 `I4`。
 
 ---
 
-## Ticket E2：建立 `BladeGeometry` 数据模型
+## Ticket E9：Blade Execution 边界确认；必要时迁 C++
 
-**P0 / LOW / 低**
+**P0 / MEDIUM / 低 → 中高（只有确认缺失时）**
 
-新增纯数据：
+### 第一阶段：READ ONLY
 
-```text
-blade id
-root/tip
-bbox
-axis/direction
-valid/confidence
-timestamp/generation
-```
-
-具体字段必须来自当前实际业务，不预造无用字段。
-
----
-
-## Ticket E3：抽 `BladeObservationAccumulator`
-
-**P0 / MEDIUM / 中**
-
-迁移：
+检查：
 
 ```text
-点云/观察累积
+blade_bbox_inspection_flight_controller.py
+wtb_control
+Mission/ControlManager
 ```
 
-不得规划路径。
-
----
-
-## Ticket E4：抽 `BladeBBoxTracker`
-
-**P0 / MEDIUM / 中高**
-
-迁移：
+只回答：当前 Python 脚本剩余的职责中，哪些是：
 
 ```text
-bbox 初始化
-bbox 更新
-root/tip 几何
-yellow correction 等当前实际几何逻辑
+PATH_EXECUTION
+ROS_ADAPTER
+LEGACY_CONTROL
+DEBUG
 ```
 
-输出：
-
-```text
-BladeGeometry
-```
-
-不得生成飞行 path。
-
----
-
-## Ticket E5：Blade Perception Unit Tests
-
-**P0 / LOW / 中**
-
-覆盖：
-
-```text
-初始化
-正常更新
-invalid input
-reset
-几何稳定性
-```
-
----
-
-## Ticket E6：清理 `blade_control_flight_point_generator.py` legacy
-
-**P0 / LOW / 低**
-
-READ + DELETE/ARCHIVE ONLY。
-
-识别当前实际使用方法。
-
-废弃 legacy：
-
-```text
-移出 ACTIVE 主链
-```
-
-禁止迁译废弃算法到 C++。
-
----
-
-## Ticket E7：抽 `BladePathPlanner`
-
-**P0 / MEDIUM / 中高**
-
-输入：
-
-```text
-BladeGeometry
-```
-
-输出：
-
-```text
-BladePath
-```
-
-迁移当前真正使用的：
-
-```text
-Snake / inspection path
-```
-
-不得控制 PX4。
-
----
-
-## Ticket E8：抽 `BladeTransitionPlanner`
-
-**P1 / MEDIUM / 中**
-
-只有当前 transition 逻辑足够独立时才拆。
-
-如果只占少量代码：
-
-```text
-留在 BladePathPlanner
-```
-
-不要为了目录好看强拆。
-
----
-
-## Ticket E9：确认是否需要 `BladeExecutor`
-
-**P0 / MEDIUM / 低**
-
-READ ONLY。
-
-检查当前新 `wtb_control` 和 Mission 是否已经覆盖：
+重点确认：
 
 ```text
 path point index
 segment progress
 pause/resume
+arrival advance
+path request
 blade completion
+ActivePointPair publish
 ```
 
-如果已经覆盖：
+### 判断
+
+如果这些 execution 状态已经由新 Mission/Control 覆盖：
 
 ```text
 DO NOT CREATE BladeExecutor
 ```
 
-如果没有：
-
-输出一个最小设计，不实现。
-
----
-
-## Ticket E10：Blade 接口接线
-
-**P0 / MEDIUM / 中**
-
-把：
+如果仍缺失，则开启一个独立后续 Ticket：
 
 ```text
-BladeGeometry
-→ BladePathPlanner
-→ BladePath / ActivePointPair
-→ wtb_control
+E9b-CXX BladeExecutor
 ```
 
-主链接通。
+只迁：
 
-禁止算法优化。
+```text
+path execution / point advance / segment state / ActivePointPair
+```
+
+绝对不迁：
+
+```text
+位置闭环
+yaw 控制
+速度控制
+PX4 控制律
+```
+
+这些已经属于 `wtb_control::BladeController`。
 
 ---
 
-## Ticket E11：Blade 模块级回归
+## Ticket E10：Blade C++ 模块级回归
 
 **P0 / MEDIUM / 中偏高**
 
-> Blade 阶段唯一建议的模块 bag 回归。
+> Blade 阶段唯一建议的完整模块级长回归。
 
-只跑一次固定数据。
-
-验证：
+### 正式链
 
 ```text
-bbox
-path
-active targets
-control 接口
+cloud
+→ BladeBBoxTracker C++
+→ BladeGeometry
+→ BladePathPlanner C++
+→ execution boundary
+→ ActivePointPair
+→ wtb_control
 ```
 
-只报告，不修改代码。
+### 验证
+
+```text
+bbox 初始化与增长
+axis/sign
+flight bounds
+黄色 correction
+freeze/finish
+四色 path 顺序
+transition continuity
+tip probe
+active target
+Control 接口
+```
+
+### 规则
+
+```text
+RUN + REPORT ONLY
+```
+
+发现 bug：
+
+```text
+一个 bug = 一个独立 Follow-up Ticket
+```
+
+不要在回归对话里无限修改。
+
+### 回归通过后
+
+Blade Python ACTIVE 实现统一进入：
+
+```text
+REFERENCE_ONLY
+```
+
+物理删除仍由 `I4` 完成。
 
 ---
 
@@ -1443,70 +1948,62 @@ Architecture V1 Frozen
 
 ---
 
-# 14. 本周推荐执行队列
+# 14. 本周推荐执行队列（按 2026-08-26 实际进度修订）
 
-为了在剩余额度内最大概率完成核心重构，不建议严格按所有 Ticket 顺序全部做。
-
-推荐：
+当前已完成/基本完成：
 
 ```text
-00
-
-A1
-A2
-A3
-A4
-A5
-
-B1
-B2
-B3
-B4
-
-C1
-C2
-C3
-C4
-C5
-C6
-C7
-C8
-C9
-
-D1
-
-E1
-E2
-E3
-E4
-E5
-E6
-E7
-E9
-E10
-E11
-
-I1
-I2
+Tower A 系列          DONE / FROZEN
+Interfaces B Core     DONE
+Control C1-C5 Core    DONE（ControlManager focused test 的最终绿灯需人工闭环）
+Blade E1              DONE
+Blade E2              DONE
+Blade E3 Python ref   DONE
 ```
 
-到这里如果全部完成：
+不要重新执行旧 Ticket。
+
+### 当前推荐队列
 
 ```text
-核心重构已经基本完成。
+人工：补绿 ControlManager focused test
+
+E4-CXX  BladeGeometry C++ contract
+E5-CXX  BladeBBoxTracker C++
+E6-CXX  BBox ROS Node + 短 A/B + 切入口
+
+E7-CXX  BladePathPlanner C++
+E8-CXX  Planner ROS Node + 短 A/B + 切入口
+
+E9      Blade execution READ ONLY
+E9b     仅在 E9 确认缺失时执行
+
+E10     Blade C++ module regression
+
+I1      system build
+I2      full system regression
 ```
 
-下面可以延后：
+### 可以延后
 
 ```text
 B5
 C10
 D2
-E8
 F1-F3
 G1-G2
 H1-H2
 I4-I5
+VehicleInterface 深拆
+watchdog 统一出口
+Dashboard 美化
+```
+
+### 核心原则
+
+```text
+不要再投资 Python Core 的美化。
+Python ACTIVE 实现只作为 C++ 迁移参考和 A/B oracle。
 ```
 
 ---
@@ -1518,9 +2015,9 @@ I4-I5
 建议只有：
 
 ```text
-A5  Tower A/B
-E11 Blade module regression
-I2  Full system regression
+A5   Tower A/B（已完成）
+E10  Blade C++ module regression
+I2   Full system regression
 ```
 
 其他 Ticket：
@@ -1637,7 +2134,7 @@ git diff <baseline>..HEAD
 
 ---
 
-# 19. 核心架构完成的判定线
+# 19. 核心架构完成的判定线（C++ Blade 版）
 
 在额度紧张情况下，不追求“所有文件完美”。
 
@@ -1645,21 +2142,31 @@ git diff <baseline>..HEAD
 
 ```text
 [ ] Tower Python 主链退出
-[ ] Tower Core / Node 分层成立
+[ ] Tower Core / Node C++ 分层成立
 
 [ ] visualization 不再作为正式控制输入
 [ ] Mission 正式状态接口存在
 
 [ ] ControllerNode 不再承担全部控制算法
 [ ] Tower / Hub / Blade Controller 独立
+[ ] ControlManager 独立负责 authority / selection
+[ ] CommandLimiter 独立
 [ ] 唯一 command publisher 保持
 
-[ ] Blade Geometry 与 Blade Planning 分离
-[ ] 废弃 Blade generator legacy 不再迁移
+[ ] BladeGeometry 正式 C++ Core 存在
+[ ] BladeBBoxTracker 正式生产 Core 为 C++
+[ ] Python BladeBBoxTracker 仅作 REFERENCE_ONLY
+
+[ ] BladePathPlanner 正式生产 Core 为 C++
+[ ] ACTIVE Snake 已迁 C++，LEGACY_UNUSED 未被迁移
+[ ] Python flight point generator 不再是正式生产 planner
+
+[ ] Blade execution 状态有唯一 owner
+[ ] 若需要 BladeExecutor，则只负责执行，不重复 wtb_control 控制律
 
 [ ] 固定 build 通过
 [ ] Tower A/B 通过
-[ ] Blade module regression 通过
+[ ] Blade C++ module regression 通过
 [ ] 完整系统仿真通过
 ```
 
@@ -1673,6 +2180,8 @@ git diff <baseline>..HEAD
 
 ```text
 Safety
+VehicleInterface 深拆
+watchdog 架构统一
 Bringup 美化
 Package 搬家
 文档整理
@@ -1683,35 +2192,52 @@ Legacy 物理删除
 
 ---
 
-# 20. 当前立即执行顺序
+# 20. 当前立即执行顺序（2026-08-26）
 
-你现在正在 Tower Phase 1 中间，因此不要从 Ticket 00 重新折腾。
+当前不再处于 Tower Phase 1。
 
-建议立即：
+现在的实际位置：
 
 ```text
-当前 Codex 对话
-    ↓
-发送纠偏指令
-    ↓
-完成 A1
-    ↓
-STOP
-
-新 Codex 对话
-    ↓
-A2
-
-新对话
-    ↓
-A3
-
-A4
-
-A5
+Tower       FROZEN
+Interfaces  CORE DONE
+Control     CORE DONE / 待人工测试闭环
+Blade       E1-E3 DONE，准备转 C++
 ```
 
-Tower 完成以后再进入 B/C/E。
+立即执行：
+
+```text
+1. 人工补绿 ControlManager focused test
+   ↓
+2. E4-CXX：BladeGeometry C++ contract
+   ↓
+3. E5-CXX：BladeBBoxTracker C++
+   ↓
+4. E6-CXX：BBox Node + short A/B + production switch
+   ↓
+5. E7-CXX：BladePathPlanner C++（ACTIVE Snake only）
+   ↓
+6. E8-CXX：Planner Node + short A/B + production switch
+   ↓
+7. E9：execution boundary READ ONLY
+   ↓
+8. 仅必要时 E9b-CXX BladeExecutor
+   ↓
+9. E10：Blade module regression
+   ↓
+10. I1 / I2
+```
+
+### 禁止回头做
+
+```text
+- 继续美化 blade_bbox_tracker.py
+- 再拆 Python BladeObservationAccumulator
+- 把 legacy planner 翻译成 C++
+- 为 legacy 补新架构
+- 在 Control 中继续抽 VehicleInterface，除非最终回归暴露实际 blocker
+```
 
 ---
 
