@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <Eigen/Geometry>
 #include <fans_move/InspectionPoint.h>
 #include <geometry_msgs/PointStamped.h>
 #include <geometry_msgs/PoseArray.h>
@@ -202,12 +203,9 @@ class BladeBBoxNode {
         requested_path_topic_, 1, &BladeBBoxNode::requestedPathCallback, this);
     active_point_sub_ = node_.subscribe(
         active_point_topic_, 10, &BladeBBoxNode::activePointCallback, this);
-    ros::SubscribeOptions cloud_options = ros::SubscribeOptions::create<
-        sensor_msgs::PointCloud2>(cloud_topic_, 1,
-                                  boost::bind(&BladeBBoxNode::cloudCallback,
-                                              this, _1), ros::VoidPtr());
-    cloud_options.transport_hints = ros::TransportHints().tcpNoDelay();
-    cloud_sub_ = node_.subscribe(cloud_options);
+    cloud_sub_ = node_.subscribe(cloud_topic_, 1,
+                                 &BladeBBoxNode::cloudCallback, this,
+                                 ros::TransportHints().tcpNoDelay());
     freeze_service_ = node_.advertiseService(
         bbox_freeze_service_, &BladeBBoxNode::freezeCallback, this);
 
@@ -854,7 +852,13 @@ class BladeBBoxNode {
     } else {
       published.status += "|YELLOW_UNALIGNED";
     }
-    bbox_state_pub_.publish(geometryToBladeBBox(published));
+    fans_move::BladeBBox message = geometryToBladeBBox(published);
+    // Legacy Python keeps these business timestamps at zero even though its
+    // tracker core records the real observation times. Preserve that ROS
+    // compatibility contract without altering the frozen C++ core state.
+    message.last_cloud_stamp = ros::Time(0);
+    message.last_extension_stamp = ros::Time(0);
+    bbox_state_pub_.publish(message);
     blade_points_pub_.publish(cloudMessage(tracker_.accumulatedCloud(),
                                             geometry, stamp));
     std_msgs::Int32 selected;
