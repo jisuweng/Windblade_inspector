@@ -18,8 +18,44 @@ namespace wtb_control {
 ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
   loadParameters(private_nh_);
   dashboard_.initialize(status_dashboard_requested_);
-  distance_pid_.configure(tower_kp_, tower_ki_, tower_kd_,
-                          tower_integral_limit_);
+  TowerControllerConfig tower_config;
+  tower_config.stale_timeout = stale_timeout_;
+  tower_config.front_plane_enabled = front_plane_enabled_;
+  tower_config.front_min_range = front_min_range_;
+  tower_config.front_max_range = front_max_range_;
+  tower_config.front_half_width = front_half_width_;
+  tower_config.front_z_window = front_z_window_;
+  tower_config.front_nearest_slab = front_nearest_slab_;
+  tower_config.front_min_points = front_min_points_;
+  tower_config.front_min_normal_alignment = front_min_normal_alignment_;
+  tower_config.surface_distance = surface_distance_;
+  tower_config.distance_deadband = distance_deadband_;
+  tower_config.min_surface_distance = min_surface_distance_;
+  tower_config.tower_kp = tower_kp_;
+  tower_config.tower_ki = tower_ki_;
+  tower_config.tower_kd = tower_kd_;
+  tower_config.tower_integral_limit = tower_integral_limit_;
+  tower_config.x_hold_enabled = x_hold_enabled_;
+  tower_config.x_hold_kp = x_hold_kp_;
+  tower_config.x_hold_deadband = x_hold_deadband_;
+  tower_config.max_x_hold_speed = max_x_hold_speed_;
+  tower_config.tangent_kp = tangent_kp_;
+  tower_config.ascend_speed = ascend_speed_;
+  tower_config.max_horizontal_speed = max_horizontal_speed_;
+  tower_controller_.configure(tower_config);
+
+  HubControllerConfig hub_config;
+  hub_config.stale_timeout = stale_timeout_;
+  hub_config.position_kp = hub_position_kp_;
+  hub_config.position_deadband = hub_position_deadband_;
+  hub_config.arrival_yaw_tolerance = hub_arrival_yaw_tolerance_;
+  hub_config.arrival_hold_time = hub_arrival_hold_time_;
+  hub_config.ack_repeat_period = hub_ack_repeat_period_;
+  hub_config.target_confirmations = target_confirmations_;
+  hub_config.same_id_position_tolerance = same_id_position_tolerance_;
+  hub_config.same_id_yaw_tolerance =
+      same_id_yaw_tolerance_deg_ * kPi / 180.0;
+  hub_controller_.configure(hub_config);
   CommandLimiterConfig limiter_config;
   limiter_config.map_to_output_yaw = map_to_output_yaw_;
   limiter_config.max_horizontal_speed = max_horizontal_speed_;
@@ -114,7 +150,8 @@ void ControllerNode::odomCallback(
   odom_received_wall_ = ros::WallTime::now();
   watchdog_holding_ = false;
   have_odom_ = true;
-  tryAcceptHubTargetLocked();
+  hub_controller_.tryAcceptTarget(vehicleSnapshotLocked(ros::Time::now()),
+                                  ros::Time::now());
 }
 
 void ControllerNode::localPoseCallback(
@@ -136,6 +173,64 @@ void ControllerNode::mavrosStateCallback(
   std::lock_guard<std::mutex> lock(mutex_);
   mavros_state_ = *message;
   have_mavros_state_ = true;
+}
+
+void ControllerNode::towerReferenceCallback(
+    const geometry_msgs::PointStamped::ConstPtr& message) {
+  const Eigen::Vector3d reference = pointVector(message->point);
+  const std::string frame = normalizedFrame(message->header.frame_id);
+  if (!finiteVector(reference) || frame.empty()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  tower_controller_.updateTowerReference(reference, frame, ros::Time::now());
+}
+
+void ControllerNode::frontCloudCallback(
+    const sensor_msgs::PointCloud2::ConstPtr& message) {
+  const std::string frame = normalizedFrame(message->header.frame_id);
+  if (frame.empty()) {
+    return;
+  }
+  sensor_msgs::PointCloud2 cloud = *message;
+  cloud.header.frame_id = frame;
+  std::lock_guard<std::mutex> lock(mutex_);
+  tower_controller_.updateFrontCloud(cloud, ros::Time::now());
+}
+
+void ControllerNode::targetReadyCallback(
+    const std_msgs::Bool::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const ros::Time now = ros::Time::now();
+  hub_controller_.setTargetReady(message->data, vehicleSnapshotLocked(now), now);
+}
+
+void ControllerNode::targetIdentityCallback(
+    const std_msgs::Header::ConstPtr& message) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const std::string frame = normalizedFrame(message->frame_id);
+  if (message->seq == 0 || message->stamp.isZero() || frame.empty()) {
+    hub_controller_.invalidateTargetIdentity();
+    return;
+  }
+  const ros::Time now = ros::Time::now();
+  hub_controller_.updateTargetIdentity(message->seq, message->stamp, frame,
+                                       vehicleSnapshotLocked(now), now);
+}
+
+void ControllerNode::targetPoseCallback(
+    const geometry_msgs::PoseStamped::ConstPtr& message) {
+  const Eigen::Vector3d position = pointVector(message->pose.position);
+  const double yaw = yawFromQuaternion(message->pose.orientation);
+  const std::string frame = normalizedFrame(message->header.frame_id);
+  if (!finiteVector(position) || !finiteScalar(yaw) || frame.empty() ||
+      message->header.stamp.isZero()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  const ros::Time now = ros::Time::now();
+  hub_controller_.updateTargetPose(position, yaw, message->header.stamp, frame,
+                                   vehicleSnapshotLocked(now), now);
 }
 
 void ControllerNode::missionStatusCallback(
@@ -176,14 +271,13 @@ void ControllerNode::missionStatusCallback(
   authority_phase_ = "PREPARE_HOLD";
   authority_phase_started_ = epoch_received_;
   command_limiter_.reset();
-  distance_pid_.reset();
-  hub_arrival_started_ = ros::Time(0);
+  tower_controller_.resetForAuthorityChange();
+  hub_controller_.resetForAuthorityChange();
   blade_reference_acquired_ = false;
   blade_fault_reported_ = false;
   have_blade_points_ = false;
   if (mission_state_ == "TOWER_CLIMB") {
-    have_side_unit_ = false;
-    have_x_reference_ = false;
+    tower_controller_.resetForTowerClimbEntry();
   }
   if (!dashboard_.enabled()) {
     ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
@@ -216,14 +310,36 @@ bool ControllerNode::vehicleInputsReadyLocked(const ros::Time& now) const {
          ageFresh(now, local_pose_received_, stale_timeout_);
 }
 
+VehicleStateSnapshot ControllerNode::vehicleSnapshotLocked(
+    const ros::Time& now) const {
+  VehicleStateSnapshot snapshot;
+  snapshot.have_odom = have_odom_;
+  snapshot.odom_fresh = odomFreshLocked(now);
+  snapshot.odom_position = odom_position_;
+  snapshot.odom_yaw = odom_yaw_;
+  snapshot.odom_frame = odom_frame_;
+  snapshot.odom_received = odom_received_;
+  return snapshot;
+}
+
 ControllerNode::Reference ControllerNode::selectReferenceLocked(
     const ros::Time& now, const double dt) {
   if (mission_state_ == "TOWER_CLIMB") {
-    return towerReferenceLocked(now, dt);
+    return tower_controller_.computeReference(vehicleSnapshotLocked(now), now,
+                                              dt);
   }
   if (mission_state_ == "HUB_ALIGNMENT" ||
       mission_state_ == "HUB_DISTANCE_HOLD") {
-    return hubReferenceLocked(now);
+    const HubControlResult result =
+        hub_controller_.computeReference(vehicleSnapshotLocked(now), now);
+    if (result.target_reached_ack_due) {
+      std_msgs::Header message;
+      message.seq = result.target_sequence;
+      message.stamp = result.target_stamp;
+      message.frame_id = result.target_frame;
+      target_reached_pub_.publish(message);
+    }
+    return result.reference;
   }
   if (bladeActiveState(mission_state_)) {
     return bladeReferenceLocked(now);
@@ -387,7 +503,8 @@ void ControllerNode::timerCallback(const ros::TimerEvent&) {
   const bool vehicle_ready = vehicleInputsReadyLocked(now);
   publishReadyLocked(vehicle_ready);
   const bool hub_reference_valid =
-      have_epoch_ && hubState(mission_state_) && hubTargetFreshLocked(now);
+      have_epoch_ && hubState(mission_state_) &&
+      hub_controller_.targetFresh(vehicleSnapshotLocked(now), now);
   publishReferenceValidityLocked(hub_reference_valid, now);
 
   Reference hold;

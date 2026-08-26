@@ -21,8 +21,9 @@
 #include "wtb_control/controller_config.hpp"
 #include "wtb_control/command_limiter.hpp"
 #include "wtb_control/controller_types.hpp"
-#include "wtb_control/pid.hpp"
+#include "wtb_control/hub_controller.hpp"
 #include "wtb_control/terminal_visualizer.hpp"
+#include "wtb_control/tower_controller.hpp"
 
 namespace wtb_control {
 
@@ -33,7 +34,6 @@ class ControllerNode : private ControllerConfig {
 
  private:
   using Reference = ControlReference;
-  using Plane = FrontPlane;
 
   // Common vehicle state and mission authority.
   void odomCallback(const nav_msgs::Odometry::ConstPtr& message);
@@ -45,23 +45,15 @@ class ControllerNode : private ControllerConfig {
                 double timeout) const;
   bool odomFreshLocked(const ros::Time& now) const;
   bool vehicleInputsReadyLocked(const ros::Time& now) const;
+  VehicleStateSnapshot vehicleSnapshotLocked(const ros::Time& now) const;
 
-  // Tower and hub reference generation, implemented in tower_controller.cpp.
+  // Tower and hub ROS adapters.
   void towerReferenceCallback(
       const geometry_msgs::PointStamped::ConstPtr& message);
   void frontCloudCallback(const sensor_msgs::PointCloud2::ConstPtr& message);
   void targetReadyCallback(const std_msgs::Bool::ConstPtr& message);
   void targetIdentityCallback(const std_msgs::Header::ConstPtr& message);
   void targetPoseCallback(const geometry_msgs::PoseStamped::ConstPtr& message);
-  void clearAcceptedHubTargetLocked();
-  void clearHubTargetLocked();
-  void tryAcceptHubTargetLocked();
-  bool hubTargetFreshLocked(const ros::Time& now) const;
-  bool fitFrontPlaneLocked(const ros::Time& now, Plane* plane) const;
-  double xHoldVelocityLocked();
-  double distanceSpeedLocked(double distance, double dt, bool* too_close);
-  Reference towerReferenceLocked(const ros::Time& now, double dt);
-  Reference hubReferenceLocked(const ros::Time& now);
 
   // Blade reference generation, implemented in blade_controller.cpp.
   void activePointsCallback(
@@ -95,6 +87,8 @@ class ControllerNode : private ControllerConfig {
   std::mutex mutex_;
 
   TerminalVisualizer dashboard_;
+  TowerController tower_controller_;
+  HubController hub_controller_;
 
   bool have_odom_{false};
   Eigen::Vector3d odom_position_{Eigen::Vector3d::Zero()};
@@ -109,37 +103,6 @@ class ControllerNode : private ControllerConfig {
   ros::Time local_pose_received_;
   bool have_mavros_state_{false};
   mavros_msgs::State mavros_state_;
-
-  bool have_tower_reference_{false};
-  Eigen::Vector3d tower_reference_{Eigen::Vector3d::Zero()};
-  std::string tower_reference_frame_;
-  ros::Time tower_reference_received_;
-  bool have_front_cloud_{false};
-  sensor_msgs::PointCloud2 front_cloud_;
-  ros::Time front_cloud_received_;
-  Pid distance_pid_;
-  bool have_x_reference_{false};
-  double x_reference_{0.0};
-  bool have_side_unit_{false};
-  Eigen::Vector2d side_unit_{Eigen::Vector2d::Zero()};
-
-  bool target_ready_{false};
-  bool have_target_identity_{false};
-  std_msgs::Header target_identity_;
-  bool have_target_pose_{false};
-  geometry_msgs::PoseStamped target_pose_;
-  bool have_hub_candidate_{false};
-  std_msgs::Header hub_candidate_identity_;
-  Eigen::Vector3d hub_candidate_position_{Eigen::Vector3d::Zero()};
-  double hub_candidate_yaw_{0.0};
-  int hub_candidate_confirmations_{0};
-  bool have_accepted_hub_target_{false};
-  std_msgs::Header accepted_hub_identity_;
-  Eigen::Vector3d accepted_hub_position_{Eigen::Vector3d::Zero()};
-  double accepted_hub_yaw_{0.0};
-  ros::Time accepted_hub_received_;
-  ros::Time hub_arrival_started_;
-  ros::Time last_hub_ack_time_;
 
   bool have_blade_points_{false};
   Eigen::Vector3d blade_control_point_{Eigen::Vector3d::Zero()};

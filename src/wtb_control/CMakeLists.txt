@@ -29,6 +29,7 @@ include_directories(
 add_executable(controller_node
   src/command_limiter.cpp
   src/controller_node.cpp
+  src/hub_controller.cpp
   src/tower_controller.cpp
   src/blade_controller.cpp
   src/mission_status_wire.cpp
@@ -56,6 +57,16 @@ if(CATKIN_ENABLE_TESTING)
   )
   if(TARGET test_command_limiter)
     target_link_libraries(test_command_limiter ${catkin_LIBRARIES})
+  endif()
+
+  catkin_add_gtest(test_tower_hub_controllers
+    test/test_tower_hub_controllers.cpp
+    src/hub_controller.cpp
+    src/tower_controller.cpp
+  )
+  if(TARGET test_tower_hub_controllers)
+    target_link_libraries(test_tower_hub_controllers ${catkin_LIBRARIES})
+    add_dependencies(test_tower_hub_controllers ${catkin_EXPORTED_TARGETS})
   endif()
 
   catkin_add_gtest(test_mission_fsm
