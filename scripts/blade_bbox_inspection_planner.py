@@ -39,6 +39,7 @@ from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Bool, Float32, Float32MultiArray, Header, Int32, String
 from std_srvs.srv import SetBool, SetBoolResponse
 from visualization_msgs.msg import Marker, MarkerArray
+from wtb_perception.blade_bbox_tracker import BladeBBoxTracker
 
 
 # ============================== 默认ROS接口 ==============================
@@ -550,6 +551,7 @@ class BladeBBoxInspectionPlanner:
     def __init__(self):
         self.config = PlannerConfig()
         self.lock = threading.RLock()
+        self.tracker = BladeBBoxTracker(self.config)
 
         # 上游接口缓存；不会在本节点内重新估计这些量。
         self.hub_center = (None if self.config.static_hub_center is None
@@ -917,6 +919,13 @@ class BladeBBoxInspectionPlanner:
             return
         with self.lock:
             if not self.planner_enabled or not self.initialized:
+                return
+            corrected, detail = self.tracker.update_active_observation(
+                message.point_index, point, face_id=message.face_id,
+                final=False)
+            if corrected:
+                self._sync_tracker_state_locked()
+                rospy.logwarn("[BBOX] YELLOW DIRECTION CORRECTED: %s", detail)
                 return
             self.yellow_observation_points[int(message.point_index)] = point
             if (self.config.yellow_direction_early_correction_enabled and
@@ -1329,6 +1338,28 @@ class BladeBBoxInspectionPlanner:
         self.yellow_progressive_update_count = 0
         self.yellow_progressive_last_point_count = 0
         self.yellow_progressive_last_length = 0.0
+        self.tracker.reset(self.front_blade_id)
+
+    def _sync_tracker_state_locked(self):
+        """Mirror the core snapshot for unchanged visualization publishers."""
+        geometry = self.tracker.geometry()
+        self.initialized = geometry.valid
+        self.status = geometry.status
+        self.bbox_frozen = geometry.frozen
+        if not geometry.valid:
+            return
+        self.bbox_hub = np.asarray(geometry.origin, dtype=np.float64)
+        self.u_span = np.asarray(geometry.u_span, dtype=np.float64)
+        self.u_chord = np.asarray(geometry.u_chord, dtype=np.float64)
+        self.u_normal = np.asarray(geometry.u_normal, dtype=np.float64)
+        self.bbox_frame = geometry.frame_id
+        self.s_min, self.s_max = geometry.s_min, geometry.s_max
+        self.c_min, self.c_max = geometry.blade_width_min, geometry.blade_width_max
+        self.h_min, self.h_max = geometry.blade_thickness_min, geometry.blade_thickness_max
+        self.accumulated_points = self.tracker.accumulated_cloud()
+        self.locked_inspection_cross_bounds = (
+            geometry.flight_width_min, geometry.flight_width_max,
+            geometry.flight_thickness_min, geometry.flight_thickness_max)
 
     @staticmethod
     def _ordered_directions(raw_directions, normal, rest_angles, zero_axis):
@@ -2385,6 +2416,27 @@ class BladeBBoxInspectionPlanner:
         points = np.asarray(values, dtype=np.float64)
 
         with self.lock:
+            geometry = self._current_geometry_locked()
+            if geometry is None or self.uav_position is None:
+                return
+            hub, span, chord, normal, frame_id = geometry
+            cloud_frame = message.header.frame_id or frame_id
+            observation_time = float(message.header.stamp.to_sec())
+            if observation_time <= 0.0:
+                observation_time = float(rospy.get_time())
+            stamp_tuple = (int(message.header.stamp.secs),
+                           int(message.header.stamp.nsecs))
+            self.tracker.update_cloud(
+                points, blade_id=self.front_blade_id,
+                uav_position=self.uav_position, origin=hub, u_span=span,
+                u_chord=chord, u_normal=normal, frame_id=cloud_frame,
+                stamp=stamp_tuple, stamp_seconds=observation_time)
+            self._sync_tracker_state_locked()
+            self._publish_all_locked(message.header)
+            self._log_status_locked()
+            return
+
+            # Historical implementation retained below for characterization.
             geometry = self._current_geometry_locked()
             if geometry is None:
                 rospy.logwarn_throttle(

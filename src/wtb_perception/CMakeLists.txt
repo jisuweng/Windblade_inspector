@@ -6,6 +6,7 @@ catkin_python_setup()
 add_compile_options(-std=c++14 -Wall -Wextra -Wpedantic)
 
 find_package(catkin REQUIRED COMPONENTS
+  fans_move
   geometry_msgs
   nav_msgs
   roscpp
@@ -20,6 +21,7 @@ catkin_package(
   INCLUDE_DIRS include
   LIBRARIES wtb_perception_core
   CATKIN_DEPENDS
+    fans_move
     geometry_msgs
     nav_msgs
     roscpp
@@ -37,6 +39,7 @@ include_directories(
 )
 
 add_library(wtb_perception_core
+  src/blade/blade_geometry_ros.cpp
   src/front_geometry_detector.cpp
   src/fermat_hub_refinement.cpp
   src/blade_rest_angle_estimator.cpp
@@ -80,6 +83,16 @@ target_link_libraries(tower_profile_node
 )
 
 if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(test_blade_geometry_cpp
+    test/test_blade_geometry_cpp.cpp
+  )
+  if(TARGET test_blade_geometry_cpp)
+    target_link_libraries(test_blade_geometry_cpp
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
   catkin_add_gtest(test_front_geometry_detector
     test/test_front_geometry_detector.cpp
   )

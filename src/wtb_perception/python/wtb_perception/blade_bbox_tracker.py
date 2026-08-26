@@ -286,7 +286,8 @@ class BladeBBoxTracker:
         if np.count_nonzero(mask) < int(self.config.initial_min_points):
             return False
         root = local[mask]
-        low, high = self.config.initial_percentile_low, self.config.initial_percentile_high
+        low = getattr(self.config, "bound_low_percentile", 2.0)
+        high = getattr(self.config, "bound_high_percentile", 98.0)
         c_low, h_low = np.percentile(root[:, 1:3], low, axis=0)
         c_high, h_high = np.percentile(root[:, 1:3], high, axis=0)
         self.origin, self.u_span, self.u_chord, self.u_normal = origin, span, chord, normal
@@ -321,10 +322,8 @@ class BladeBBoxTracker:
         c_center, h_center = 0.5*(self.c_min+self.c_max), 0.5*(self.h_min+self.h_max)
         width = max(self.c_max-self.c_min, self.config.min_bbox_cross_size)
         height = max(self.h_max-self.h_min, self.config.min_bbox_cross_size)
-        flight_width = max(width*self.config.inspection_bbox_width_multiplier,
-                           self.config.inspection_bbox_min_width)
-        flight_height = max(height*self.config.inspection_bbox_thickness_multiplier,
-                            self.config.inspection_bbox_min_thickness)
+        flight_width = width*self.config.inspection_bbox_width_multiplier
+        flight_height = height*self.config.inspection_bbox_width_multiplier
         return (c_center-flight_width/2, c_center+flight_width/2,
                 h_center-flight_height/2, h_center+flight_height/2)
 
@@ -358,7 +357,7 @@ class BladeBBoxTracker:
             self.no_new_count = 0
         else:
             self.no_new_count += 1
-        if (self.no_new_count >= self.config.finish_no_new_frames and
+        if (self.no_new_count >= self.config.no_new_point_frames and
                 uav_s >= self.s_max-self.config.finish_uav_lag):
             self.status = self.STATUS_FINISHED
 
@@ -371,4 +370,3 @@ class BladeBBoxTracker:
                 (local[:, 2] <= self.h_max+self.config.normal_continuity_margin))
         combined = points[mask] if not len(self.accumulated_points) else np.vstack((self.accumulated_points, points[mask]))
         self.accumulated_points = self._voxel(combined)
-
