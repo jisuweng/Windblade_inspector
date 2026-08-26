@@ -15,56 +15,56 @@
 
 namespace wtb_control {
 
-ControllerNode::ControllerNode() : nh_(), private_nh_("~") {
+ControllerNode::ControllerNode()
+    : nh_(), private_nh_("~"), control_manager_(&command_limiter_) {
   loadParameters(private_nh_);
   dashboard_.initialize(status_dashboard_requested_);
-  TowerControllerConfig tower_config;
-  tower_config.stale_timeout = stale_timeout_;
-  tower_config.front_plane_enabled = front_plane_enabled_;
-  tower_config.front_min_range = front_min_range_;
-  tower_config.front_max_range = front_max_range_;
-  tower_config.front_half_width = front_half_width_;
-  tower_config.front_z_window = front_z_window_;
-  tower_config.front_nearest_slab = front_nearest_slab_;
-  tower_config.front_min_points = front_min_points_;
-  tower_config.front_min_normal_alignment = front_min_normal_alignment_;
-  tower_config.surface_distance = surface_distance_;
-  tower_config.distance_deadband = distance_deadband_;
-  tower_config.min_surface_distance = min_surface_distance_;
-  tower_config.tower_kp = tower_kp_;
-  tower_config.tower_ki = tower_ki_;
-  tower_config.tower_kd = tower_kd_;
-  tower_config.tower_integral_limit = tower_integral_limit_;
-  tower_config.x_hold_enabled = x_hold_enabled_;
-  tower_config.x_hold_kp = x_hold_kp_;
-  tower_config.x_hold_deadband = x_hold_deadband_;
-  tower_config.max_x_hold_speed = max_x_hold_speed_;
-  tower_config.tangent_kp = tangent_kp_;
-  tower_config.ascend_speed = ascend_speed_;
-  tower_config.max_horizontal_speed = max_horizontal_speed_;
-  tower_controller_.configure(tower_config);
+  ControlManagerConfig manager_config;
+  manager_config.authority_hold_duration = authority_hold_time_;
+  manager_config.tower.stale_timeout = stale_timeout_;
+  manager_config.tower.front_plane_enabled = front_plane_enabled_;
+  manager_config.tower.front_min_range = front_min_range_;
+  manager_config.tower.front_max_range = front_max_range_;
+  manager_config.tower.front_half_width = front_half_width_;
+  manager_config.tower.front_z_window = front_z_window_;
+  manager_config.tower.front_nearest_slab = front_nearest_slab_;
+  manager_config.tower.front_min_points = front_min_points_;
+  manager_config.tower.front_min_normal_alignment =
+      front_min_normal_alignment_;
+  manager_config.tower.surface_distance = surface_distance_;
+  manager_config.tower.distance_deadband = distance_deadband_;
+  manager_config.tower.min_surface_distance = min_surface_distance_;
+  manager_config.tower.tower_kp = tower_kp_;
+  manager_config.tower.tower_ki = tower_ki_;
+  manager_config.tower.tower_kd = tower_kd_;
+  manager_config.tower.tower_integral_limit = tower_integral_limit_;
+  manager_config.tower.x_hold_enabled = x_hold_enabled_;
+  manager_config.tower.x_hold_kp = x_hold_kp_;
+  manager_config.tower.x_hold_deadband = x_hold_deadband_;
+  manager_config.tower.max_x_hold_speed = max_x_hold_speed_;
+  manager_config.tower.tangent_kp = tangent_kp_;
+  manager_config.tower.ascend_speed = ascend_speed_;
+  manager_config.tower.max_horizontal_speed = max_horizontal_speed_;
 
-  HubControllerConfig hub_config;
-  hub_config.stale_timeout = stale_timeout_;
-  hub_config.position_kp = hub_position_kp_;
-  hub_config.position_deadband = hub_position_deadband_;
-  hub_config.arrival_yaw_tolerance = hub_arrival_yaw_tolerance_;
-  hub_config.arrival_hold_time = hub_arrival_hold_time_;
-  hub_config.ack_repeat_period = hub_ack_repeat_period_;
-  hub_config.target_confirmations = target_confirmations_;
-  hub_config.same_id_position_tolerance = same_id_position_tolerance_;
-  hub_config.same_id_yaw_tolerance =
+  manager_config.hub.stale_timeout = stale_timeout_;
+  manager_config.hub.position_kp = hub_position_kp_;
+  manager_config.hub.position_deadband = hub_position_deadband_;
+  manager_config.hub.arrival_yaw_tolerance = hub_arrival_yaw_tolerance_;
+  manager_config.hub.arrival_hold_time = hub_arrival_hold_time_;
+  manager_config.hub.ack_repeat_period = hub_ack_repeat_period_;
+  manager_config.hub.target_confirmations = target_confirmations_;
+  manager_config.hub.same_id_position_tolerance =
+      same_id_position_tolerance_;
+  manager_config.hub.same_id_yaw_tolerance =
       same_id_yaw_tolerance_deg_ * kPi / 180.0;
-  hub_controller_.configure(hub_config);
 
-  BladeControllerConfig blade_config;
-  blade_config.position_kp = blade_position_kp_;
-  blade_config.arrival_radius = blade_arrival_radius_;
-  blade_config.yaw_offset = blade_yaw_offset_;
-  blade_config.points_timeout = blade_points_timeout_;
-  blade_config.max_target_distance = blade_max_target_distance_;
-  blade_config.max_linear_speed = max_linear_speed_;
-  blade_controller_.configure(blade_config);
+  manager_config.blade.position_kp = blade_position_kp_;
+  manager_config.blade.arrival_radius = blade_arrival_radius_;
+  manager_config.blade.yaw_offset = blade_yaw_offset_;
+  manager_config.blade.points_timeout = blade_points_timeout_;
+  manager_config.blade.max_target_distance = blade_max_target_distance_;
+  manager_config.blade.max_linear_speed = max_linear_speed_;
+  control_manager_.configure(manager_config);
 
   CommandLimiterConfig limiter_config;
   limiter_config.map_to_output_yaw = map_to_output_yaw_;
@@ -161,8 +161,8 @@ void ControllerNode::odomCallback(
   watchdog_holding_ = false;
   have_odom_ = true;
   const ros::Time acceptance_time = ros::Time::now();
-  hub_controller_.tryAcceptTarget(vehicleSnapshotLocked(acceptance_time),
-                                  acceptance_time);
+  control_manager_.tryAcceptHubTarget(vehicleSnapshotLocked(acceptance_time),
+                                      acceptance_time);
 }
 
 void ControllerNode::localPoseCallback(
@@ -194,7 +194,7 @@ void ControllerNode::towerReferenceCallback(
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  tower_controller_.updateTowerReference(reference, frame, ros::Time::now());
+  control_manager_.updateTowerReference(reference, frame, ros::Time::now());
 }
 
 void ControllerNode::frontCloudCallback(
@@ -206,14 +206,15 @@ void ControllerNode::frontCloudCallback(
   sensor_msgs::PointCloud2 cloud = *message;
   cloud.header.frame_id = frame;
   std::lock_guard<std::mutex> lock(mutex_);
-  tower_controller_.updateFrontCloud(cloud, ros::Time::now());
+  control_manager_.updateFrontCloud(cloud, ros::Time::now());
 }
 
 void ControllerNode::targetReadyCallback(
     const std_msgs::Bool::ConstPtr& message) {
   std::lock_guard<std::mutex> lock(mutex_);
   const ros::Time now = ros::Time::now();
-  hub_controller_.setTargetReady(message->data, vehicleSnapshotLocked(now), now);
+  control_manager_.setHubTargetReady(message->data,
+                                     vehicleSnapshotLocked(now), now);
 }
 
 void ControllerNode::targetIdentityCallback(
@@ -221,12 +222,12 @@ void ControllerNode::targetIdentityCallback(
   std::lock_guard<std::mutex> lock(mutex_);
   const std::string frame = normalizedFrame(message->frame_id);
   if (message->seq == 0 || message->stamp.isZero() || frame.empty()) {
-    hub_controller_.invalidateTargetIdentity();
+    control_manager_.invalidateHubTargetIdentity();
     return;
   }
   const ros::Time now = ros::Time::now();
-  hub_controller_.updateTargetIdentity(message->seq, message->stamp, frame,
-                                       vehicleSnapshotLocked(now), now);
+  control_manager_.updateHubTargetIdentity(
+      message->seq, message->stamp, frame, vehicleSnapshotLocked(now), now);
 }
 
 void ControllerNode::targetPoseCallback(
@@ -240,8 +241,8 @@ void ControllerNode::targetPoseCallback(
   }
   std::lock_guard<std::mutex> lock(mutex_);
   const ros::Time now = ros::Time::now();
-  hub_controller_.updateTargetPose(position, yaw, message->header.stamp, frame,
-                                   vehicleSnapshotLocked(now), now);
+  control_manager_.updateHubTargetPose(position, yaw, message->header.stamp,
+                                       frame, vehicleSnapshotLocked(now), now);
 }
 
 void ControllerNode::missionStatusCallback(
@@ -253,14 +254,13 @@ void ControllerNode::missionStatusCallback(
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  const MissionAuthorityUpdate authority_update = classifyMissionAuthority(
-      status, have_epoch_, epoch_, epoch_entered_, mission_state_);
-  if (authority_update == MissionAuthorityUpdate::REJECT_OLDER) {
+  const AuthorityTransitionResult transition =
+      control_manager_.updateMissionAuthority(status, ros::Time::now());
+  if (transition.update == MissionAuthorityUpdate::REJECT_OLDER) {
     ROS_WARN_THROTTLE(1.0, "[CONTROLLER_CPP] ignored older mission status");
     return;
   }
 
-  current_blade_id_ = status.current_blade_id;
   hierarchy_mission_state_ = status.mission_state;
   hierarchy_hub_state_ = status.hub_state;
   hierarchy_blade_state_ = status.blade_state;
@@ -270,27 +270,15 @@ void ControllerNode::missionStatusCallback(
     hierarchy_fault_reason_ += ": " + status.fault_detail;
   }
 
-  if (authority_update == MissionAuthorityUpdate::UNCHANGED) {
+  if (transition.update == MissionAuthorityUpdate::UNCHANGED) {
     return;
   }
 
-  epoch_ = status.epoch;
-  epoch_entered_ = status.state_entered_at;
-  epoch_received_ = ros::Time::now();
-  mission_state_ = status.compatibility_state;
-  have_epoch_ = true;
-  authority_phase_ = "PREPARE_HOLD";
-  authority_phase_started_ = epoch_received_;
-  command_limiter_.reset();
-  tower_controller_.resetForAuthorityChange();
-  hub_controller_.resetForAuthorityChange();
-  blade_controller_.resetForAuthorityChange();
-  if (mission_state_ == "TOWER_CLIMB") {
-    tower_controller_.resetForTowerClimbEntry();
-  }
   if (!dashboard_.enabled()) {
-    ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch=" << epoch_
-                    << " state=" << mission_state_ << " -> PREPARE_HOLD");
+    ROS_WARN_STREAM("[CONTROLLER_CPP] authority epoch="
+                    << control_manager_.epoch()
+                    << " state=" << control_manager_.missionState()
+                    << " -> PREPARE_HOLD");
   }
 }
 
@@ -331,45 +319,6 @@ VehicleStateSnapshot ControllerNode::vehicleSnapshotLocked(
   return snapshot;
 }
 
-ControllerNode::Reference ControllerNode::selectReferenceLocked(
-    const ros::Time& now, const double dt) {
-  if (mission_state_ == "TOWER_CLIMB") {
-    return tower_controller_.computeReference(vehicleSnapshotLocked(now), now,
-                                              dt);
-  }
-  if (mission_state_ == "HUB_ALIGNMENT" ||
-      mission_state_ == "HUB_DISTANCE_HOLD") {
-    const HubControlResult result =
-        hub_controller_.computeReference(vehicleSnapshotLocked(now), now);
-    if (result.target_reached_ack_due) {
-      std_msgs::Header message;
-      message.seq = result.target_sequence;
-      message.stamp = result.target_stamp;
-      message.frame_id = result.target_frame;
-      target_reached_pub_.publish(message);
-    }
-    return result.reference;
-  }
-  if (bladeActiveState(mission_state_)) {
-    const BladeControlResult result = blade_controller_.computeReference(
-        vehicleSnapshotLocked(now), now, epoch_, epoch_entered_,
-        current_blade_id_);
-    if (result.fault_due) {
-      std_msgs::String message;
-      message.data = "epoch=" + std::to_string(result.fault_epoch) + " " +
-                     result.fault_text;
-      fault_pub_.publish(message);
-    }
-    return result.reference;
-  }
-  Reference hold;
-  hold.valid = true;
-  hold.hard_hold = true;
-  hold.source = mission_state_ + "_HOLD";
-  hold.detail = "mission state requires zero velocity";
-  return hold;
-}
-
 void ControllerNode::publishReferenceValidityLocked(const bool valid,
                                                     const ros::Time& now) {
   std_msgs::Bool valid_message;
@@ -377,10 +326,10 @@ void ControllerNode::publishReferenceValidityLocked(const bool valid,
   reference_valid_pub_.publish(valid_message);
 
   std_msgs::Header epoch_message;
-  if (valid && have_epoch_) {
-    epoch_message.seq = epoch_;
+  if (valid && control_manager_.haveAuthority()) {
+    epoch_message.seq = control_manager_.epoch();
     epoch_message.stamp = now;
-    epoch_message.frame_id = mission_state_;
+    epoch_message.frame_id = control_manager_.missionState();
   }
   reference_epoch_pub_.publish(epoch_message);
 }

@@ -18,13 +18,11 @@
 #include <wtb_interfaces/ActivePointPair.h>
 #include <wtb_interfaces/MissionStatus.h>
 
-#include "wtb_control/controller_config.hpp"
 #include "wtb_control/command_limiter.hpp"
-#include "wtb_control/blade_controller.hpp"
+#include "wtb_control/control_manager.hpp"
+#include "wtb_control/controller_config.hpp"
 #include "wtb_control/controller_types.hpp"
-#include "wtb_control/hub_controller.hpp"
 #include "wtb_control/terminal_visualizer.hpp"
-#include "wtb_control/tower_controller.hpp"
 
 namespace wtb_control {
 
@@ -61,8 +59,7 @@ class ControllerNode : private ControllerConfig {
       const wtb_interfaces::ActivePointPair::ConstPtr& message);
   void activeSpeedCallback(const std_msgs::Float32::ConstPtr& message);
 
-  // Shared selection, limiting, safety gates and sole command outlet.
-  Reference selectReferenceLocked(const ros::Time& now, double dt);
+  // Shared limiting, safety gates and sole command outlet.
   void publishReferenceValidityLocked(bool valid, const ros::Time& now);
   void publishReadyLocked(bool ready);
   void publishCommandLocked(const Reference& reference, double dt,
@@ -85,9 +82,8 @@ class ControllerNode : private ControllerConfig {
   std::mutex mutex_;
 
   TerminalVisualizer dashboard_;
-  TowerController tower_controller_;
-  HubController hub_controller_;
-  BladeController blade_controller_;
+  CommandLimiter command_limiter_;
+  ControlManager control_manager_;
 
   bool have_odom_{false};
   Eigen::Vector3d odom_position_{Eigen::Vector3d::Zero()};
@@ -103,21 +99,12 @@ class ControllerNode : private ControllerConfig {
   bool have_mavros_state_{false};
   mavros_msgs::State mavros_state_;
 
-  bool have_epoch_{false};
-  std::uint32_t epoch_{0};
-  std::string mission_state_;
-  ros::Time epoch_entered_;
-  ros::Time epoch_received_;
-  std::string authority_phase_{"WAITING"};
-  ros::Time authority_phase_started_;
-  int current_blade_id_{1};
   std::string hierarchy_mission_state_{"--"};
   std::string hierarchy_hub_state_{"--"};
   std::string hierarchy_blade_state_{"--"};
   std::string hierarchy_blade_segment_{"--"};
   std::string hierarchy_fault_reason_{"--"};
 
-  CommandLimiter command_limiter_;
   ros::Time last_loop_time_;
   ros::Time last_status_time_;
   ros::Time last_service_request_;
