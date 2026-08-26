@@ -39,6 +39,7 @@ include_directories(
 )
 
 add_library(wtb_perception_core
+  src/blade/blade_bbox_tracker.cpp
   src/blade/blade_geometry_ros.cpp
   src/front_geometry_detector.cpp
   src/fermat_hub_refinement.cpp
@@ -83,6 +84,16 @@ target_link_libraries(tower_profile_node
 )
 
 if(CATKIN_ENABLE_TESTING)
+  catkin_add_gtest(test_blade_bbox_tracker_cpp
+    test/test_blade_bbox_tracker_cpp.cpp
+  )
+  if(TARGET test_blade_bbox_tracker_cpp)
+    target_link_libraries(test_blade_bbox_tracker_cpp
+      wtb_perception_core
+      ${catkin_LIBRARIES}
+    )
+  endif()
+
   catkin_add_gtest(test_blade_geometry_cpp
     test/test_blade_geometry_cpp.cpp
   )
