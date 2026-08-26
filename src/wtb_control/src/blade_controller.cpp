@@ -155,9 +155,8 @@ void ControllerNode::activePointsCallback(
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  blade_controller_.updateActivePoints(
-      observation, flight, frame, message->header.stamp, ros::Time::now(),
-      have_epoch_, epoch_, epoch_entered_, bladeActiveState(mission_state_));
+  control_manager_.updateBladeActivePoints(
+      observation, flight, frame, message->header.stamp, ros::Time::now());
 }
 
 void ControllerNode::activeSpeedCallback(
@@ -166,7 +165,7 @@ void ControllerNode::activeSpeedCallback(
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  blade_controller_.updateActiveSpeed(message->data);
+  control_manager_.updateBladeActiveSpeed(message->data);
 }
 
 }  // namespace wtb_control

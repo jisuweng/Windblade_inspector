@@ -366,10 +366,17 @@ void ControllerNode::publishStatusLocked(const std::string& phase,
   std::ostringstream stream;
   stream << "Controller\n"
          << "phase: " << phase << "\n"
-         << "mission: " << (have_epoch_ ? mission_state_ : "<none>") << "\n"
-         << "epoch: " << (have_epoch_ ? std::to_string(epoch_) : "--")
+         << "mission: "
+         << (control_manager_.haveAuthority()
+                 ? control_manager_.missionState()
+                 : "<none>")
          << "\n"
-         << "blade: " << current_blade_id_ << "\n"
+         << "epoch: "
+         << (control_manager_.haveAuthority()
+                 ? std::to_string(control_manager_.epoch())
+                 : "--")
+         << "\n"
+         << "blade: " << control_manager_.currentBladeId() << "\n"
          << "output: " << command_topic_ << "\n"
          << "command xyz/yaw_rate: "
          << command_limiter_.lastCommandLinear().x() << " "
@@ -400,7 +407,7 @@ DashboardSnapshot ControllerNode::dashboardSnapshotLocked(
   snapshot.mavros_online = have_mavros_state_ && mavros_state_.connected;
   snapshot.armed = mavros_state_.armed;
   snapshot.have_mavros_state = have_mavros_state_;
-  snapshot.have_epoch = have_epoch_;
+  snapshot.have_epoch = control_manager_.haveAuthority();
   if (have_odom_) {
     snapshot.position = odom_position_;
     snapshot.yaw = odom_yaw_;
@@ -410,10 +417,12 @@ DashboardSnapshot ControllerNode::dashboardSnapshotLocked(
   snapshot.error = reference == nullptr
                        ? std::numeric_limits<double>::quiet_NaN()
                        : reference->position_error;
-  snapshot.blade_id = current_blade_id_;
-  snapshot.epoch = epoch_;
+  snapshot.blade_id = control_manager_.currentBladeId();
+  snapshot.epoch = control_manager_.epoch();
   snapshot.mode = have_mavros_state_ ? mavros_state_.mode : "--";
-  snapshot.compatibility_state = have_epoch_ ? mission_state_ : "--";
+  snapshot.compatibility_state = control_manager_.haveAuthority()
+                                     ? control_manager_.missionState()
+                                     : "--";
   snapshot.mission_state = hierarchy_mission_state_;
   snapshot.hub_state = hierarchy_hub_state_;
   snapshot.blade_state = hierarchy_blade_state_;
@@ -469,27 +478,19 @@ void ControllerNode::timerCallback(const ros::TimerEvent&) {
 
   const bool vehicle_ready = vehicleInputsReadyLocked(now);
   publishReadyLocked(vehicle_ready);
-  const bool hub_reference_valid =
-      have_epoch_ && hubState(mission_state_) &&
-      hub_controller_.targetFresh(vehicleSnapshotLocked(now), now);
-  publishReferenceValidityLocked(hub_reference_valid, now);
+  const VehicleStateSnapshot vehicle = vehicleSnapshotLocked(now);
+  publishReferenceValidityLocked(control_manager_.referenceValid(vehicle, now),
+                                 now);
 
   Reference hold;
   hold.source = "SAFETY_HOLD";
   hold.detail = "no authorized command";
-  if (!have_epoch_) {
+  const ControlManagerResult authority =
+      control_manager_.compute(vehicle, now, dt, false);
+  if (!authority.authority_active) {
     publishCommandLocked(hold, dt, true);
-    publishStatusLocked("WAITING", "no FSM epoch", now);
+    publishStatusLocked(authority.phase, authority.detail, now);
     return;
-  }
-  if (authority_phase_ == "PREPARE_HOLD") {
-    publishCommandLocked(hold, dt, true);
-    if ((now - authority_phase_started_).toSec() < authority_hold_time_) {
-      publishStatusLocked("PREPARE_HOLD", "epoch handover", now);
-      return;
-    }
-    authority_phase_ = "ACTIVE";
-    authority_phase_started_ = now;
   }
   if (!vehicle_ready) {
     publishCommandLocked(hold, dt, true);
@@ -497,7 +498,8 @@ void ControllerNode::timerCallback(const ros::TimerEvent&) {
     return;
   }
 
-  const double epoch_runtime = (now - epoch_received_).toSec();
+  const double epoch_runtime =
+      (now - control_manager_.authorityReceived()).toSec();
   if (require_mavros_ && epoch_runtime < prestream_duration_) {
     publishCommandLocked(hold, dt, true);
     publishStatusLocked("PRESTREAM", "publishing zero velocity", now);
@@ -517,7 +519,22 @@ void ControllerNode::timerCallback(const ros::TimerEvent&) {
     return;
   }
 
-  const Reference reference = selectReferenceLocked(now, dt);
+  const ControlManagerResult result =
+      control_manager_.compute(vehicle, now, dt, true);
+  if (result.target_reached_ack_due) {
+    std_msgs::Header message;
+    message.seq = result.target_sequence;
+    message.stamp = result.target_stamp;
+    message.frame_id = result.target_frame;
+    target_reached_pub_.publish(message);
+  }
+  if (result.blade_fault_due) {
+    std_msgs::String message;
+    message.data = "epoch=" + std::to_string(result.blade_fault_epoch) + " " +
+                   result.blade_fault_text;
+    fault_pub_.publish(message);
+  }
+  const Reference& reference = result.reference;
   publishCommandLocked(reference, dt, !reference.valid || reference.hard_hold);
   publishStatusLocked(reference.valid && !reference.hard_hold ? "ACTIVE"
                                                               : "HOLD",
