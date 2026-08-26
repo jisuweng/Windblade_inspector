@@ -140,6 +140,8 @@ if(CATKIN_ENABLE_TESTING)
     )
   endif()
 
+  catkin_add_nosetests(test/test_blade_geometry.py)
+
   add_executable(stop_angle_bag_evaluator
     test/停机角bag离线评估.cpp
   )
