@@ -368,4 +368,19 @@ bool decodeMissionStatus(const Status& message,
   return true;
 }
 
+MissionAuthorityUpdate classifyMissionAuthority(
+    const DecodedMissionStatus& status, const bool have_current,
+    const std::uint32_t current_epoch, const ros::Time& current_entered_at,
+    const std::string& current_compatibility_state) {
+  if (have_current && status.state_entered_at < current_entered_at) {
+    return MissionAuthorityUpdate::REJECT_OLDER;
+  }
+  if (have_current && status.epoch == current_epoch &&
+      status.state_entered_at == current_entered_at &&
+      status.compatibility_state == current_compatibility_state) {
+    return MissionAuthorityUpdate::UNCHANGED;
+  }
+  return MissionAuthorityUpdate::CHANGED;
+}
+
 }  // namespace wtb_control

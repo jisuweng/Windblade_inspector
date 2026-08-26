@@ -137,7 +137,9 @@ void ControllerNode::missionStatusCallback(
     return;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  if (have_epoch_ && status.state_entered_at < epoch_entered_) {
+  const MissionAuthorityUpdate authority_update = classifyMissionAuthority(
+      status, have_epoch_, epoch_, epoch_entered_, mission_state_);
+  if (authority_update == MissionAuthorityUpdate::REJECT_OLDER) {
     ROS_WARN_THROTTLE(1.0, "[CONTROLLER_CPP] ignored older mission status");
     return;
   }
@@ -152,9 +154,7 @@ void ControllerNode::missionStatusCallback(
     hierarchy_fault_reason_ += ": " + status.fault_detail;
   }
 
-  if (have_epoch_ && status.epoch == epoch_ &&
-      status.state_entered_at == epoch_entered_ &&
-      status.compatibility_state == mission_state_) {
+  if (authority_update == MissionAuthorityUpdate::UNCHANGED) {
     return;
   }
 

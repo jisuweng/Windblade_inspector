@@ -23,6 +23,12 @@ struct DecodedMissionStatus {
   std::string fault_detail;
 };
 
+enum class MissionAuthorityUpdate {
+  REJECT_OLDER,
+  UNCHANGED,
+  CHANGED,
+};
+
 std::uint8_t toWireCompatibilityState(const std::string& state);
 std::uint8_t toWireMissionState(MissionState state);
 std::uint8_t toWireHubState(HubState state);
@@ -35,5 +41,10 @@ wtb_interfaces::MissionStatus makeMissionStatus(
 
 bool decodeMissionStatus(const wtb_interfaces::MissionStatus& message,
                          DecodedMissionStatus* decoded);
+
+MissionAuthorityUpdate classifyMissionAuthority(
+    const DecodedMissionStatus& status, bool have_current,
+    std::uint32_t current_epoch, const ros::Time& current_entered_at,
+    const std::string& current_compatibility_state);
 
 }  // namespace wtb_control
