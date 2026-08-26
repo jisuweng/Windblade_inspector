@@ -83,6 +83,14 @@ target_link_libraries(tower_profile_node
   ${catkin_LIBRARIES}
 )
 
+add_executable(blade_bbox_node
+  src/nodes/blade_bbox_node.cpp
+)
+target_link_libraries(blade_bbox_node
+  wtb_perception_core
+  ${catkin_LIBRARIES}
+)
+
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_blade_bbox_tracker_cpp
     test/test_blade_bbox_tracker_cpp.cpp
@@ -190,6 +198,7 @@ install(TARGETS
   fermat_hub_refinement_node
   blade_rest_angle_node
   tower_profile_node
+  blade_bbox_node
   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}

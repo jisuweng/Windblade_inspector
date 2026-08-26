@@ -1,6 +1,7 @@
 #include <wtb_perception/blade/blade_bbox_tracker.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <limits>
