@@ -245,6 +245,31 @@ void ControllerNode::targetPoseCallback(
                                        frame, vehicleSnapshotLocked(now), now);
 }
 
+void ControllerNode::activePointsCallback(
+    const wtb_interfaces::ActivePointPair::ConstPtr& message) {
+  const std::string frame = normalizedFrame(message->header.frame_id);
+  if (frame.empty() || message->header.stamp.isZero()) {
+    return;
+  }
+  const Eigen::Vector3d observation = pointVector(message->observation_point);
+  const Eigen::Vector3d flight = pointVector(message->flight_point);
+  if (!finiteVector(observation) || !finiteVector(flight)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  control_manager_.updateBladeActivePoints(
+      observation, flight, frame, message->header.stamp, ros::Time::now());
+}
+
+void ControllerNode::activeSpeedCallback(
+    const std_msgs::Float32::ConstPtr& message) {
+  if (!finiteScalar(message->data) || message->data <= 0.0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  control_manager_.updateBladeActiveSpeed(message->data);
+}
+
 void ControllerNode::missionStatusCallback(
     const wtb_interfaces::MissionStatus::ConstPtr& message) {
   DecodedMissionStatus status;

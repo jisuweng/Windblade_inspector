@@ -53,7 +53,17 @@ wc::ControlManagerConfig managerConfig() {
 
 class ControlManagerTest : public testing::Test {
  protected:
-  ControlManagerTest() : manager(&limiter) { manager.configure(managerConfig()); }
+  ControlManagerTest() : manager(&limiter) {
+    wc::CommandLimiterConfig limiter_config;
+    limiter_config.max_horizontal_speed = 10.0;
+    limiter_config.max_vertical_speed = 10.0;
+    limiter_config.max_linear_speed = 10.0;
+    limiter_config.max_linear_acceleration = 10.0;
+    limiter_config.max_yaw_rate = 10.0;
+    limiter_config.max_yaw_acceleration = 10.0;
+    limiter.configure(limiter_config);
+    manager.configure(managerConfig());
+  }
 
   void activate(const std::string& state, const int blade_id = 1) {
     const wc::AuthorityTransitionResult transition = manager.updateMissionAuthority(

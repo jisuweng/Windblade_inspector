@@ -10,6 +10,7 @@
   <buildtool_depend>catkin</buildtool_depend>
   <build_depend>eigen</build_depend>
   <depend>geometry_msgs</depend>
+  <depend>fans_move</depend>
   <depend>nav_msgs</depend>
   <depend>roscpp</depend>
   <depend>rosbag</depend>

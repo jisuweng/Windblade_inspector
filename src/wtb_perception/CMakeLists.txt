@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(wtb_perception)
 
+catkin_python_setup()
+
 add_compile_options(-std=c++14 -Wall -Wextra -Wpedantic)
 
 find_package(catkin REQUIRED COMPONENTS

@@ -6,7 +6,6 @@
 #include <ros/ros.h>
 
 #include "wtb_control/control_math.hpp"
-#include "wtb_control/controller_node.hpp"
 #include "wtb_control/controller_utils.hpp"
 
 namespace wtb_control {
@@ -141,31 +140,6 @@ BladeControlResult BladeController::computeReference(
   reference.detail = "blade=" + std::to_string(current_blade_id);
   reference_acquired_ = true;
   return result;
-}
-
-void ControllerNode::activePointsCallback(
-    const wtb_interfaces::ActivePointPair::ConstPtr& message) {
-  const std::string frame = normalizedFrame(message->header.frame_id);
-  if (frame.empty() || message->header.stamp.isZero()) {
-    return;
-  }
-  const Eigen::Vector3d observation = pointVector(message->observation_point);
-  const Eigen::Vector3d flight = pointVector(message->flight_point);
-  if (!finiteVector(observation) || !finiteVector(flight)) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  control_manager_.updateBladeActivePoints(
-      observation, flight, frame, message->header.stamp, ros::Time::now());
-}
-
-void ControllerNode::activeSpeedCallback(
-    const std_msgs::Float32::ConstPtr& message) {
-  if (!finiteScalar(message->data) || message->data <= 0.0) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  control_manager_.updateBladeActiveSpeed(message->data);
 }
 
 }  // namespace wtb_control
