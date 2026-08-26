@@ -150,8 +150,9 @@ void ControllerNode::odomCallback(
   odom_received_wall_ = ros::WallTime::now();
   watchdog_holding_ = false;
   have_odom_ = true;
-  hub_controller_.tryAcceptTarget(vehicleSnapshotLocked(ros::Time::now()),
-                                  ros::Time::now());
+  const ros::Time acceptance_time = ros::Time::now();
+  hub_controller_.tryAcceptTarget(vehicleSnapshotLocked(acceptance_time),
+                                  acceptance_time);
 }
 
 void ControllerNode::localPoseCallback(

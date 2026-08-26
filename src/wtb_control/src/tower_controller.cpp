@@ -7,6 +7,7 @@
 
 #include <Eigen/Eigenvalues>
 
+#include <ros/ros.h>
 #include <sensor_msgs/point_cloud2_iterator.h>
 
 #include "wtb_control/control_math.hpp"

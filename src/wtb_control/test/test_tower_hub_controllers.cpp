@@ -89,6 +89,7 @@ TEST(TowerController, AuthorityResetClearsPidHistory) {
   wc::TowerControllerConfig config = towerProfileConfig();
   config.tower_kp = 0.0;
   config.tower_ki = 1.0;
+  config.tower_integral_limit = 100.0;
   wc::TowerController controller;
   controller.configure(config);
   controller.updateTowerReference(Eigen::Vector3d(0.0, 0.0, 1.0), "map",
