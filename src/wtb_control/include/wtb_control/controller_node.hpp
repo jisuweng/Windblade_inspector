@@ -20,6 +20,7 @@
 
 #include "wtb_control/controller_config.hpp"
 #include "wtb_control/command_limiter.hpp"
+#include "wtb_control/blade_controller.hpp"
 #include "wtb_control/controller_types.hpp"
 #include "wtb_control/hub_controller.hpp"
 #include "wtb_control/terminal_visualizer.hpp"
@@ -55,13 +56,10 @@ class ControllerNode : private ControllerConfig {
   void targetIdentityCallback(const std_msgs::Header::ConstPtr& message);
   void targetPoseCallback(const geometry_msgs::PoseStamped::ConstPtr& message);
 
-  // Blade reference generation, implemented in blade_controller.cpp.
+  // Blade ROS adapters, implemented in blade_controller.cpp.
   void activePointsCallback(
       const wtb_interfaces::ActivePointPair::ConstPtr& message);
   void activeSpeedCallback(const std_msgs::Float32::ConstPtr& message);
-  bool bladePointsFreshLocked(const ros::Time& now) const;
-  Reference bladeReferenceLocked(const ros::Time& now);
-  void reportBladeFaultLocked(const std::string& text);
 
   // Shared selection, limiting, safety gates and sole command outlet.
   Reference selectReferenceLocked(const ros::Time& now, double dt);
@@ -89,6 +87,7 @@ class ControllerNode : private ControllerConfig {
   TerminalVisualizer dashboard_;
   TowerController tower_controller_;
   HubController hub_controller_;
+  BladeController blade_controller_;
 
   bool have_odom_{false};
   Eigen::Vector3d odom_position_{Eigen::Vector3d::Zero()};
@@ -103,18 +102,6 @@ class ControllerNode : private ControllerConfig {
   ros::Time local_pose_received_;
   bool have_mavros_state_{false};
   mavros_msgs::State mavros_state_;
-
-  bool have_blade_points_{false};
-  Eigen::Vector3d blade_control_point_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d blade_flight_point_{Eigen::Vector3d::Zero()};
-  std::string blade_points_frame_;
-  ros::Time blade_points_stamp_;
-  ros::Time blade_points_received_;
-  std::uint32_t blade_points_epoch_{0};
-  bool have_active_blade_speed_{false};
-  double active_blade_speed_{0.0};
-  bool blade_reference_acquired_{false};
-  bool blade_fault_reported_{false};
 
   bool have_epoch_{false};
   std::uint32_t epoch_{0};

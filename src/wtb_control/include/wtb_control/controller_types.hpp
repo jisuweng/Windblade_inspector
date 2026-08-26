@@ -44,6 +44,13 @@ struct HubControlResult {
   std::string target_frame;
 };
 
+struct BladeControlResult {
+  ControlReference reference;
+  bool fault_due{false};
+  std::uint32_t fault_epoch{0};
+  std::string fault_text;
+};
+
 struct FrontPlane {
   Eigen::Vector3d centroid{Eigen::Vector3d::Zero()};
   Eigen::Vector3d normal{Eigen::Vector3d::Zero()};
