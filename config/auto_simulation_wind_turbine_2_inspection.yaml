@@ -77,7 +77,7 @@ processes:
 
   blade_algorithms:
     - name: blade_bbox_planner
-      command: [python3, "{workspace}/scripts/blade_bbox_inspection_planner.py"]
+      command: [rosrun, wtb_perception, blade_bbox_node]
     - name: blade_flight_point_generator
       command: [python3, "{workspace}/scripts/blade_control_flight_point_generator.py"]
     - name: blade_bbox_flight_controller

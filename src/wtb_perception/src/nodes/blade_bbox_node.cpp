@@ -17,6 +17,7 @@
 #include <geometry_msgs/PoseArray.h>
 #include <geometry_msgs/Vector3Stamped.h>
 #include <nav_msgs/Odometry.h>
+#include <ros/callback_queue.h>
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
 #include <sensor_msgs/PointField.h>
@@ -162,8 +163,12 @@ TimeStamp toTimeStamp(const ros::Time& value) {
 
 class BladeBBoxNode {
  public:
-  BladeBBoxNode() : private_node_("~"), tracker_(loadTrackerConfig()) {
+  BladeBBoxNode()
+      : private_node_("~"),
+        tracker_(loadTrackerConfig()),
+        cloud_spinner_(1, &cloud_callback_queue_) {
     loadNodeConfig();
+    cloud_node_.setCallbackQueue(&cloud_callback_queue_);
 
     bbox_marker_pub_ = node_.advertise<visualization_msgs::Marker>(
         bbox_topic_, 1);
@@ -203,9 +208,9 @@ class BladeBBoxNode {
         requested_path_topic_, 1, &BladeBBoxNode::requestedPathCallback, this);
     active_point_sub_ = node_.subscribe(
         active_point_topic_, 10, &BladeBBoxNode::activePointCallback, this);
-    cloud_sub_ = node_.subscribe(cloud_topic_, 1,
-                                 &BladeBBoxNode::cloudCallback, this,
-                                 ros::TransportHints().tcpNoDelay());
+    cloud_sub_ = cloud_node_.subscribe(cloud_topic_, 1,
+                                       &BladeBBoxNode::cloudCallback, this,
+                                       ros::TransportHints().tcpNoDelay());
     freeze_service_ = node_.advertiseService(
         bbox_freeze_service_, &BladeBBoxNode::freezeCallback, this);
 
@@ -215,6 +220,7 @@ class BladeBBoxNode {
     ROS_INFO("[BBOX_CXX] ready cloud=%s state=%s points=%s Blade%d",
              cloud_topic_.c_str(), bbox_state_topic_.c_str(),
              blade_points_topic_.c_str(), front_blade_id_);
+    cloud_spinner_.start();
   }
 
  private:
@@ -869,6 +875,7 @@ class BladeBBoxNode {
 
   ros::NodeHandle node_;
   ros::NodeHandle private_node_;
+  ros::NodeHandle cloud_node_;
   BladeBBoxTrackerConfig tracker_config_;
   BladeBBoxTracker tracker_;
   std::mutex mutex_;
@@ -910,6 +917,8 @@ class BladeBBoxNode {
   double auto_select_min_radial_distance_ = 0.5;
   double bbox_line_width_ = 0.10, path_line_width_ = 0.16;
   double text_height_ = 0.60, marker_alpha_ = 1.0, path_point_spacing_ = 0.50;
+  ros::CallbackQueue cloud_callback_queue_;
+  ros::AsyncSpinner cloud_spinner_;
 };
 
 }  // namespace
