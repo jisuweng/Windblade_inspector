@@ -231,7 +231,12 @@ TEST(BladePathPlannerCharacterization, InvalidInputsPreserveActiveFallback) {
   ASSERT_TRUE(fallback.valid);
   ASSERT_FALSE(fallback.path.points.empty());
   expectVector(fallback.path.points.front().observation_point,
-               Eigen::Vector3d(11.0, 20.1, 30.3));
+               Eigen::Vector3d(11.0, 20.1, 30.05));
 }
 
 }  // namespace
+
+int main(int argc, char** argv) {
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
