@@ -74,6 +74,8 @@ class BladePathPlanner {
                       const PathRequest& request);
   void updateExecutedPoint(const std::string& path_id,
                            std::int32_t point_index);
+  void acceptGeometryRealignment(
+      const wtb_perception::BladeGeometry& geometry);
   void reset();
 
   const std::map<std::string, InspectionPath>& pathCache() const;

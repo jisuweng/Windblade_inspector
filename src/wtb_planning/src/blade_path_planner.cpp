@@ -128,6 +128,28 @@ void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
   }
 }
 
+void BladePathPlanner::acceptGeometryRealignment(
+    const wtb_perception::BladeGeometry& geometry) {
+  has_last_axes_ = false;
+  if (geometry.frozen) {
+    has_locked_flight_bounds_ = false;
+  } else {
+    locked_flight_bounds_ << geometry.flight_width_min,
+        geometry.flight_width_max, geometry.flight_thickness_min,
+        geometry.flight_thickness_max;
+    has_locked_flight_bounds_ = true;
+  }
+  transition_cache_.clear();
+  static const std::array<const char*, 7> downstream = {{
+      "transition_yellow_to_red", "red", "transition_red_to_purple",
+      "purple", "transition_purple_to_blue", "blue",
+      "return_to_hub_front"}};
+  for (const char* path_id : downstream) {
+    path_cache_.erase(path_id);
+    executed_indices_.erase(path_id);
+  }
+}
+
 bool BladePathPlanner::buildLocalGeometry(
     const wtb_perception::BladeGeometry& source,
     const std::string& requested_path, LocalGeometry* output,
