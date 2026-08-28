@@ -59,6 +59,13 @@ std::string requestedForState(const std::string& state) {
   return found == kFsmPaths.end() ? std::string() : found->second;
 }
 
+std::string trim(const std::string& value) {
+  const std::size_t first = value.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return std::string();
+  const std::size_t last = value.find_last_not_of(" \t\r\n");
+  return value.substr(first, last - first + 1U);
+}
+
 geometry_msgs::Point toRosPoint(const Eigen::Vector3d& value) {
   geometry_msgs::Point result;
   result.x = value.x();
@@ -311,12 +318,13 @@ class BladePathPlannerNode {
   }
 
   void requestCallback(const std_msgs::String::ConstPtr& message) {
-    setRequestedPath(message->data);
+    setRequestedPath(trim(message->data));
   }
 
   void fsmStateCallback(const std_msgs::String::ConstPtr& message) {
-    if (message->data == master_state_) return;
-    master_state_ = message->data;
+    const std::string state = trim(message->data);
+    if (state == master_state_) return;
+    master_state_ = state;
     setRequestedPath(requestedForState(master_state_));
   }
 
@@ -343,8 +351,9 @@ class BladePathPlannerNode {
 
   void activePointCallback(
       const fans_move::InspectionPoint::ConstPtr& message) {
-    if (!knownPath(message->path_id) || message->path_id.empty()) return;
-    planner_->updateExecutedPoint(message->path_id,
+    const std::string path_id = trim(message->path_id);
+    if (!knownPath(path_id) || path_id.empty()) return;
+    planner_->updateExecutedPoint(path_id,
                                   static_cast<std::int32_t>(message->point_index));
   }
 

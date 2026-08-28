@@ -79,7 +79,7 @@ processes:
     - name: blade_bbox_planner
       command: [rosrun, wtb_perception, blade_bbox_node]
     - name: blade_flight_point_generator
-      command: [python3, "{workspace}/scripts/blade_control_flight_point_generator.py"]
+      command: [rosrun, wtb_planning, blade_path_planner_node]
     - name: blade_bbox_flight_controller
       command: [python3, "{workspace}/scripts/blade_bbox_inspection_flight_controller.py"]
     - name: blade_px4_controller
