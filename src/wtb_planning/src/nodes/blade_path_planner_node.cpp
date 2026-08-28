@@ -353,8 +353,18 @@ class BladePathPlannerNode {
       const fans_move::InspectionPoint::ConstPtr& message) {
     const std::string path_id = trim(message->path_id);
     if (!knownPath(path_id) || path_id.empty()) return;
-    planner_->updateExecutedPoint(path_id,
-                                  static_cast<std::int32_t>(message->point_index));
+    InspectionPathPoint point;
+    point.path_id = path_id;
+    point.face_id = trim(message->face_id);
+    point.point_index = static_cast<std::int32_t>(message->point_index);
+    point.progress_s = message->progress_s;
+    point.flight_point = Eigen::Vector3d(message->flight_point.x,
+                                         message->flight_point.y,
+                                         message->flight_point.z);
+    point.observation_point = Eigen::Vector3d(message->observation_point.x,
+                                              message->observation_point.y,
+                                              message->observation_point.z);
+    planner_->updateExecutedPoint(point);
   }
 
   void bboxCallback(const fans_move::BladeBBox::ConstPtr& message) {

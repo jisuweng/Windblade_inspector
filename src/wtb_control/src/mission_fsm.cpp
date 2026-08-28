@@ -286,6 +286,17 @@ void MissionFsm::updateBlade(const MissionContext& context,
     return;
   }
 
+  // The production C++ BBox node publishes the completed geometry directly;
+  // it does not emit the legacy stage_complete event. Once inspection inputs
+  // are ready, release the approach authority so the planner/executor can
+  // consume that geometry and produce the first completion event.
+  if (blade_state_ == BladeState::BUILD_BBOX && context.blade_inputs_ready) {
+    blade_segment_ = BladeSegment::APPROACH;
+    transitBlade(BladeState::EXECUTE_PATH, context.now,
+                 "blade bbox available");
+    return;
+  }
+
   if ((blade_state_ != BladeState::BUILD_BBOX &&
        blade_state_ != BladeState::EXECUTE_PATH &&
        blade_state_ != BladeState::RETURN) ||

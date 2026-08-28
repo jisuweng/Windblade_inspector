@@ -42,7 +42,9 @@ controller_node:
   require_mavros: true
   require_offboard: true
   require_armed: true
-  auto_offboard: true
+  # Automatic takeoff/offboard handover is owned by multirotor_communication;
+  # requesting OFFBOARD here races the one-button PRESTREAM_TAKEOFF flow.
+  auto_offboard: false
   auto_arm: false
   prestream_duration: 1.0
 
@@ -63,5 +65,7 @@ controller_node:
 
   blade_position_kp: 0.60
   blade_arrival_radius: 0.30
-  blade_points_timeout: 1.0
+  # Rolling C++ paths can briefly wait for the next cloud extension after the
+  # last released point; keep the active reference alive across that update.
+  blade_points_timeout: 3.0
   blade_max_target_distance: 25.0

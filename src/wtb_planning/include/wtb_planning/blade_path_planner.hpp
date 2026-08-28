@@ -74,6 +74,7 @@ class BladePathPlanner {
                       const PathRequest& request);
   void updateExecutedPoint(const std::string& path_id,
                            std::int32_t point_index);
+  void updateExecutedPoint(const InspectionPathPoint& point);
   void acceptGeometryRealignment(
       const wtb_perception::BladeGeometry& geometry);
   void reset();
@@ -142,6 +143,8 @@ class BladePathPlanner {
   std::map<std::string, InspectionPath> path_cache_;
   std::map<std::string, InspectionPath> transition_cache_;
   std::map<std::string, std::int32_t> executed_indices_;
+  std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
+      executed_points_;
   bool has_last_axes_ = false;
   Eigen::Matrix3d last_axes_ = Eigen::Matrix3d::Identity();
   bool has_locked_flight_bounds_ = false;

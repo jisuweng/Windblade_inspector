@@ -530,6 +530,10 @@ class Communication:
             return False
 
     def hover(self):
+        if self.current_position is None:
+            rospy.logwarn_throttle(1.0, '%s: hover requested before local pose is ready',
+                                   self._vehicle_name())
+            return
         self.coordinate_frame = 1
         self.motion_type = 0
         self.target_motion = self.construct_target(x=self.current_position.x,y=self.current_position.y,z=self.current_position.z,yaw=self.current_yaw)

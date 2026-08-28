@@ -106,6 +106,7 @@ void BladePathPlanner::reset() {
   path_cache_.clear();
   transition_cache_.clear();
   executed_indices_.clear();
+  executed_points_.clear();
   has_last_axes_ = false;
   has_locked_flight_bounds_ = false;
   has_tip_probe_base_ = false;
@@ -128,6 +129,17 @@ void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
   }
 }
 
+void BladePathPlanner::updateExecutedPoint(const InspectionPathPoint& point) {
+  if (!knownPath(point.path_id) || point.path_id.empty() ||
+      point.face_id.empty() || !finiteVector(point.flight_point) ||
+      !finiteVector(point.observation_point) ||
+      !std::isfinite(point.progress_s)) {
+    return;
+  }
+  updateExecutedPoint(point.path_id, point.point_index);
+  executed_points_[point.path_id][point.point_index] = point;
+}
+
 void BladePathPlanner::acceptGeometryRealignment(
     const wtb_perception::BladeGeometry& geometry) {
   has_last_axes_ = false;
@@ -147,6 +159,7 @@ void BladePathPlanner::acceptGeometryRealignment(
   for (const char* path_id : downstream) {
     path_cache_.erase(path_id);
     executed_indices_.erase(path_id);
+    executed_points_.erase(path_id);
   }
 }
 
@@ -664,6 +677,16 @@ void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
   const std::size_t count = std::min({locked, previous->second.points.size(), path->points.size()});
   for (std::size_t index = 0U; index < count; ++index) {
     path->points[index] = previous->second.points[index];
+  }
+  const auto executed = executed_points_.find(path->path_id);
+  if (executed == executed_points_.end()) return;
+  for (const auto& item : executed->second) {
+    const auto found = std::find_if(
+        path->points.begin(), path->points.end(),
+        [&item](const InspectionPathPoint& point) {
+          return point.point_index == item.first;
+        });
+    if (found != path->points.end()) *found = item.second;
   }
 }
 

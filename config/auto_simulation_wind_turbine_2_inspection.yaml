@@ -64,6 +64,11 @@ processes:
         - wtb_pointcloud_mapping
         - wtb_inspection.launch
         - use_rviz:=false
+    - name: wtb_control
+      command:
+        - roslaunch
+        - wtb_control
+        - controller.launch
 
   algorithms:
     - name: tower_profile_filter
@@ -72,20 +77,16 @@ processes:
       command: [python3, "{workspace}/scripts/front_geometry_climb_stop.py"]
     - name: stop_angle_estimator
       command: [python3, "{workspace}/scripts/停机角估计.py"]
-    - name: tower_climb_controller
-      command: [python3, "{workspace}/scripts/tower_profile_velocity_climb.py"]
 
   blade_algorithms:
+    # Python BBox executor is REFERENCE_ONLY; the Python PX4 point controller
+    # is LEGACY_SAFE_TO_DISABLE_AFTER_VALIDATION. Both remain on disk.
     - name: blade_bbox_planner
       command: [rosrun, wtb_perception, blade_bbox_node]
     - name: blade_flight_point_generator
       command: [rosrun, wtb_planning, blade_path_planner_node]
-    - name: blade_bbox_flight_controller
-      command: [python3, "{workspace}/scripts/blade_bbox_inspection_flight_controller.py"]
-    - name: blade_px4_controller
-      command:
-        - python3
-        - "{workspace}/scripts/blade_flight_point_px4_controller.py"
+    - name: blade_executor
+      command: [rosrun, wtb_planning, blade_executor_node]
 
 readiness_topics:
   - /wtb/odom
@@ -121,6 +122,17 @@ record_topics:
   - /wtb/climb/fsm_state
   - /wtb/climb/stop
   - /xtdrone/iris_0/cmd_vel_enu
+  - /iris_0/mavros/setpoint_raw/local
+  - /wtb/mission/status
+  - /wtb/blade_inspection/active_point_pair
+  - /blade_inspection/executed_point
+  - /wtb/blade_inspection/stage_complete
+  - /wtb/control/status
+  - /blade_bbox/state
+  - /blade_points
+  - /blade_inspection/paths
+  - /blade_inspection/active_point
+  - /blade_inspection/active_speed
   - /wtb/front_geometry_stop
   - /wtb/front_geometry_stop/candidate
   - /wtb/front_geometry_stop/confirmed

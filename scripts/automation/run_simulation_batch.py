@@ -593,11 +593,8 @@ class BatchRunner:
             startup_stage = "topic:/xtdrone/iris_0/auto_takeoff_offboard/status"
             wait_for_topic("/xtdrone/iris_0/auto_takeoff_offboard/status",
                            ready_timeout, self.environment, self.active_processes)
-            startup_stage = "topic:/blade_px4_controller/status"
-            print("  确认叶片控制器已注册")
-            wait_for_topic("/blade_px4_controller/status", ready_timeout,
-                           self.environment, self.active_processes)
             startup_stage = "topic:/wtb/blade_inspection/px4_ready"
+            print("  确认生产控制器已就绪")
             wait_for_topic("/wtb/blade_inspection/px4_ready", ready_timeout,
                            self.environment, self.active_processes)
 

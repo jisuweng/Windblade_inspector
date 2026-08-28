@@ -160,6 +160,38 @@ TEST(BladePathPlannerCharacterization, ExecutedPrefixAndYellowTipProbeStayLocked
              before.path.points[3].observation_point).norm(), 0.1);
 }
 
+TEST(BladePathPlannerCharacterization, ExecutedFeedbackRestoresCachedPointAfterRace) {
+  wtb_planning::BladePathPlanner planner;
+  const auto initial_geometry = geometry(false, 3.0);
+  const auto initial = request(&planner, initial_geometry, cloud(3.0), "yellow");
+  ASSERT_TRUE(initial.valid);
+  ASSERT_GE(initial.path.points.size(), 3U);
+
+  // Point 2 is still unfinished while the rolling cache is regenerated.
+  planner.updateExecutedPoint("yellow", 1);
+  auto shifted_geometry = initial_geometry;
+  shifted_geometry.blade_thickness_min += 0.15;
+  shifted_geometry.blade_thickness_max += 0.15;
+  const auto drifted = request(&planner, shifted_geometry, cloud(3.25, 0.15),
+                               "yellow");
+  ASSERT_TRUE(drifted.valid);
+  ASSERT_NE((drifted.path.points[2].observation_point -
+             initial.path.points[2].observation_point).norm(), 0.0);
+
+  // The executor reports the identity/geometry from the snapshot it executed.
+  planner.updateExecutedPoint(initial.path.points[2]);
+  const auto repaired = request(&planner, shifted_geometry,
+                                cloud(3.25, 0.15), "yellow");
+  ASSERT_TRUE(repaired.valid);
+  EXPECT_EQ(repaired.path.points[2].point_index, 2);
+  expectVector(repaired.path.points[2].flight_point,
+               initial.path.points[2].flight_point);
+  expectVector(repaired.path.points[2].observation_point,
+               initial.path.points[2].observation_point);
+  EXPECT_DOUBLE_EQ(repaired.path.points[2].progress_s,
+                   initial.path.points[2].progress_s);
+}
+
 TEST(BladePathPlannerCharacterization, ActiveBezierAndLockedQuarterEllipseMatchOracle) {
   wtb_planning::BladePathPlanner planner;
   const auto blade_geometry = geometry();
