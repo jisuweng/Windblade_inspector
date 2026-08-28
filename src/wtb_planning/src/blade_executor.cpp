@@ -29,6 +29,21 @@ bool samePointIdentity(const ExecutionPathPoint& first,
          std::abs(first.progress_s - second.progress_s) <= kEpsilon;
 }
 
+std::string expectedFace(const std::string& path_id) {
+  if (path_id == "yellow" || path_id == "red" ||
+      path_id == "purple" || path_id == "blue") {
+    return path_id;
+  }
+  if (path_id == "approach_blade" ||
+      path_id == "transition_yellow_to_red" ||
+      path_id == "transition_red_to_purple" ||
+      path_id == "transition_purple_to_blue" ||
+      path_id == "return_to_hub_front") {
+    return "transition";
+  }
+  return std::string();
+}
+
 }  // namespace
 
 BladeExecutor::BladeExecutor(const BladeExecutorConfig& config)
@@ -120,6 +135,11 @@ PathUpdateResult BladeExecutor::validatePath(
     result.reason = "path metadata is incomplete";
     return result;
   }
+  const std::string expected_face = expectedFace(path.path_id);
+  if (expected_face.empty() || path.face_id != expected_face) {
+    result.reason = "path id and face metadata are inconsistent";
+    return result;
+  }
   if (have_path_ && path_.stamp > 0.0 && path.stamp > 0.0 &&
       path.stamp < path_.stamp) {
     result.reason = "path snapshot is stale";
@@ -201,6 +221,10 @@ PathUpdateResult BladeExecutor::setPath(
               kEpsilon;
       active_logical_ = *found;
       if (geometry_changed) {
+        // The unfinished suffix may move. Re-dispatch the same real identity
+        // through the normal jump/bridge gate instead of silently commanding
+        // the rewritten geometry.
+        have_active_logical_ = false;
         have_bridge_ = false;
         clearArrival();
       }

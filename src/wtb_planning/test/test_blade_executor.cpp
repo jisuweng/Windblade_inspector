@@ -311,6 +311,11 @@ TEST(BladeExecutor, InvalidPathMetadataAndIndicesAreRejected) {
   bad_metadata.face_id = "red";
   EXPECT_FALSE(executor.setPath(path({bad_metadata})).accepted);
 
+  wp::ExecutionPathPoint consistently_wrong = point(0, 1.0);
+  consistently_wrong.face_id = "red";
+  EXPECT_FALSE(executor.setPath(
+      path({consistently_wrong}, false, "yellow", "red")).accepted);
+
   EXPECT_FALSE(executor.setPath(
       path({point(0, 1.0), point(0, 2.0)})).accepted);
 
