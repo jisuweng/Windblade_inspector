@@ -30,7 +30,9 @@ catkin_package(
 
 include_directories(include ${catkin_INCLUDE_DIRS} ${EIGEN3_INCLUDE_DIRS})
 
-add_library(wtb_planning_core src/blade_path_planner.cpp)
+add_library(wtb_planning_core
+  src/blade_executor.cpp
+  src/blade_path_planner.cpp)
 target_link_libraries(wtb_planning_core ${catkin_LIBRARIES})
 
 add_executable(blade_path_planner_node src/nodes/blade_path_planner_node.cpp)
@@ -42,6 +44,11 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_blade_path_planner test/test_blade_path_planner.cpp)
   if(TARGET test_blade_path_planner)
     target_link_libraries(test_blade_path_planner
+      wtb_planning_core ${catkin_LIBRARIES})
+  endif()
+  catkin_add_gtest(test_blade_executor test/test_blade_executor.cpp)
+  if(TARGET test_blade_executor)
+    target_link_libraries(test_blade_executor
       wtb_planning_core ${catkin_LIBRARIES})
   endif()
 endif()
