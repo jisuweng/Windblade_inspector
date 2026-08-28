@@ -11,6 +11,8 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   visualization_msgs
   wtb_perception
+  wtb_interfaces
+  nav_msgs
 )
 find_package(Eigen3 REQUIRED)
 
@@ -25,6 +27,8 @@ catkin_package(
     std_msgs
     visualization_msgs
     wtb_perception
+    wtb_interfaces
+    nav_msgs
   DEPENDS EIGEN3
 )
 
@@ -32,6 +36,7 @@ include_directories(include ${catkin_INCLUDE_DIRS} ${EIGEN3_INCLUDE_DIRS})
 
 add_library(wtb_planning_core
   src/blade_executor.cpp
+  src/blade_executor_ros.cpp
   src/blade_path_planner.cpp)
 target_link_libraries(wtb_planning_core ${catkin_LIBRARIES})
 
@@ -39,6 +44,10 @@ add_executable(blade_path_planner_node src/nodes/blade_path_planner_node.cpp)
 target_link_libraries(blade_path_planner_node
   wtb_planning_core ${catkin_LIBRARIES})
 add_dependencies(blade_path_planner_node ${catkin_EXPORTED_TARGETS})
+
+add_executable(blade_executor_node src/nodes/blade_executor_node.cpp)
+target_link_libraries(blade_executor_node wtb_planning_core ${catkin_LIBRARIES})
+add_dependencies(blade_executor_node ${catkin_EXPORTED_TARGETS})
 
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_blade_path_planner test/test_blade_path_planner.cpp)
@@ -53,7 +62,7 @@ if(CATKIN_ENABLE_TESTING)
   endif()
 endif()
 
-install(TARGETS wtb_planning_core blade_path_planner_node
+install(TARGETS wtb_planning_core blade_path_planner_node blade_executor_node
   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
