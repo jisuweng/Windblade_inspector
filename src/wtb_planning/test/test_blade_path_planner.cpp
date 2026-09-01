@@ -192,6 +192,29 @@ TEST(BladePathPlannerCharacterization, ExecutedFeedbackRestoresCachedPointAfterR
                    initial.path.points[2].progress_s);
 }
 
+TEST(BladePathPlannerCharacterization, FinalizedStablePathRemainsCached) {
+  wtb_planning::BladePathPlanner planner;
+  const auto rolling = request(&planner, geometry(false, 3.2), cloud(), "purple");
+  ASSERT_TRUE(rolling.valid);
+  const auto first = request(&planner, geometry(true, 3.2), cloud(), "purple");
+  ASSERT_TRUE(first.valid);
+  ASSERT_TRUE(first.path.finalized);
+  planner.updateExecutedPoint("purple",
+                              static_cast<std::int32_t>(first.path.points.size() - 2U));
+  auto changed = geometry(true, 3.2);
+  const auto second = request(&planner, changed, cloud(3.25, 0.2), "purple");
+  ASSERT_TRUE(second.valid);
+  ASSERT_EQ(second.path.points.size(), first.path.points.size());
+  for (std::size_t index = 0U; index < first.path.points.size(); ++index) {
+    expectVector(second.path.points[index].flight_point,
+                 first.path.points[index].flight_point);
+    expectVector(second.path.points[index].observation_point,
+                 first.path.points[index].observation_point);
+    EXPECT_DOUBLE_EQ(second.path.points[index].progress_s,
+                     first.path.points[index].progress_s);
+  }
+}
+
 TEST(BladePathPlannerCharacterization, ActiveBezierAndLockedQuarterEllipseMatchOracle) {
   wtb_planning::BladePathPlanner planner;
   const auto blade_geometry = geometry();

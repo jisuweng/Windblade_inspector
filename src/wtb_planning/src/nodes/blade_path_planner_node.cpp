@@ -355,7 +355,6 @@ class BladePathPlannerNode {
     if (!knownPath(path_id) || path_id.empty()) return;
     InspectionPathPoint point;
     point.path_id = path_id;
-    point.face_id = trim(message->face_id);
     point.point_index = static_cast<std::int32_t>(message->point_index);
     point.progress_s = message->progress_s;
     point.flight_point = Eigen::Vector3d(message->flight_point.x,

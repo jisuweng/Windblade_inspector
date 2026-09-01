@@ -107,6 +107,7 @@ void BladePathPlanner::reset() {
   transition_cache_.clear();
   executed_indices_.clear();
   executed_points_.clear();
+  rolling_started_.clear();
   has_last_axes_ = false;
   has_locked_flight_bounds_ = false;
   has_tip_probe_base_ = false;
@@ -131,7 +132,7 @@ void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
 
 void BladePathPlanner::updateExecutedPoint(const InspectionPathPoint& point) {
   if (!knownPath(point.path_id) || point.path_id.empty() ||
-      point.face_id.empty() || !finiteVector(point.flight_point) ||
+      !finiteVector(point.flight_point) ||
       !finiteVector(point.observation_point) ||
       !std::isfinite(point.progress_s)) {
     return;
@@ -160,6 +161,7 @@ void BladePathPlanner::acceptGeometryRealignment(
     path_cache_.erase(path_id);
     executed_indices_.erase(path_id);
     executed_points_.erase(path_id);
+    rolling_started_.erase(path_id);
   }
 }
 
@@ -672,11 +674,14 @@ InspectionPath BladePathPlanner::buildTransition(
 void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
   const auto previous = path_cache_.find(path->path_id);
   const auto active = executed_indices_.find(path->path_id);
-  if (previous == path_cache_.end() || active == executed_indices_.end()) return;
-  const std::size_t locked = static_cast<std::size_t>(std::max(0, active->second + 1));
-  const std::size_t count = std::min({locked, previous->second.points.size(), path->points.size()});
-  for (std::size_t index = 0U; index < count; ++index) {
-    path->points[index] = previous->second.points[index];
+  if (previous != path_cache_.end() && active != executed_indices_.end()) {
+    const std::size_t locked = static_cast<std::size_t>(
+        std::max(0, active->second + 1));
+    const std::size_t count = std::min({locked, previous->second.points.size(),
+                                        path->points.size()});
+    for (std::size_t index = 0U; index < count; ++index) {
+      path->points[index] = previous->second.points[index];
+    }
   }
   const auto executed = executed_points_.find(path->path_id);
   if (executed == executed_points_.end()) return;
@@ -761,6 +766,19 @@ PlanningResult BladePathPlanner::plan(
   InspectionPath path;
   std::size_t total_count = 0U;
   if (main != main_info.end()) {
+    if (!geometry.stable) rolling_started_[request.path_id] = true;
+    const auto cached_final = path_cache_.find(request.path_id);
+    if (cached_final != path_cache_.end() &&
+        cached_final->second.finalized && geometry.stable &&
+        rolling_started_[request.path_id]) {
+      path = cached_final->second;
+      lockExecutedPrefix(&path);
+      path_cache_[request.path_id] = path;
+      result.valid = true;
+      result.reason = "ok";
+      result.path = std::move(path);
+      return result;
+    }
     const std::string& face = main->second.first;
     const bool ascending = face == "yellow" || face == "purple";
     const auto all_s = sampleSpan(geometry.s_min, geometry.s_max,

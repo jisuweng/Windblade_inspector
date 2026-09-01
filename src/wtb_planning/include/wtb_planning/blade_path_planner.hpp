@@ -145,6 +145,7 @@ class BladePathPlanner {
   std::map<std::string, std::int32_t> executed_indices_;
   std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
       executed_points_;
+  std::map<std::string, bool> rolling_started_;
   bool has_last_axes_ = false;
   Eigen::Matrix3d last_axes_ = Eigen::Matrix3d::Identity();
   bool has_locked_flight_bounds_ = false;
