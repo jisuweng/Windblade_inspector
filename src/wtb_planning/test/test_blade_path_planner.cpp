@@ -71,6 +71,18 @@ void expectPointEqual(const wtb_planning::InspectionPathPoint& actual,
   expectVector(actual.observation_point, expected.observation_point);
 }
 
+void expectPathEqual(const wtb_planning::InspectionPath& actual,
+                     const wtb_planning::InspectionPath& expected) {
+  EXPECT_EQ(actual.path_id, expected.path_id);
+  EXPECT_EQ(actual.face_id, expected.face_id);
+  EXPECT_EQ(actual.direction, expected.direction);
+  EXPECT_EQ(actual.finalized, expected.finalized);
+  ASSERT_EQ(actual.points.size(), expected.points.size());
+  for (std::size_t index = 0U; index < actual.points.size(); ++index) {
+    expectPointEqual(actual.points[index], expected.points[index]);
+  }
+}
+
 wtb_planning::InspectionPathSnapshot executorSnapshot(
     const wtb_planning::InspectionPath& path, double stamp) {
   wtb_planning::InspectionPathSnapshot snapshot;
@@ -203,6 +215,100 @@ TEST(BladePathPlannerCharacterization, ExecutedPrefixAndYellowTipProbeStayLocked
   }
   EXPECT_GT((after.path.points[3].observation_point -
              before.path.points[3].observation_point).norm(), 0.1);
+}
+
+TEST(BladePathPlannerActiveIdentity, ActiveIsStoredSeparately) {
+  wtb_planning::BladePathPlanner planner;
+  ASSERT_TRUE(request(&planner, geometry(), cloud(), "yellow").valid);
+  planner.updateExecutedPoint("yellow", 11);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 12));
+  EXPECT_EQ(planner.executedPointIndex("yellow"), 11);
+  ASSERT_TRUE(planner.activePoint().valid);
+  EXPECT_EQ(planner.activePoint().path_id, "yellow");
+  EXPECT_EQ(planner.activePoint().point_index, 12);
+}
+
+TEST(BladePathPlannerActiveIdentity, ActiveDoesNotAdvanceExecutedPrefix) {
+  wtb_planning::BladePathPlanner planner;
+  const auto before = request(&planner, geometry(), cloud(), "yellow");
+  ASSERT_TRUE(before.valid);
+  ASSERT_GT(before.path.points.size(), 2U);
+  planner.updateExecutedPoint(before.path.points[1]);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+
+  auto shifted_geometry = geometry();
+  shifted_geometry.blade_thickness_min += 0.15;
+  shifted_geometry.blade_thickness_max += 0.15;
+  const auto after = request(&planner, shifted_geometry,
+                             cloud(3.25, 0.15), "yellow");
+  ASSERT_TRUE(after.valid);
+  EXPECT_EQ(planner.executedPointIndex("yellow"), 1);
+  for (std::size_t index = 0U; index <= 1U; ++index) {
+    expectPointEqual(after.path.points[index], before.path.points[index]);
+  }
+  EXPECT_GT((after.path.points[2].observation_point -
+             before.path.points[2].observation_point).norm(), 0.1);
+}
+
+TEST(BladePathPlannerActiveIdentity, ExecutedStillAdvancesNormally) {
+  wtb_planning::BladePathPlanner planner;
+  const auto path = request(&planner, geometry(), cloud(), "yellow");
+  ASSERT_TRUE(path.valid);
+  ASSERT_GT(path.path.points.size(), 2U);
+  planner.updateExecutedPoint(path.path.points[1]);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+
+  planner.updateExecutedPoint(path.path.points[2]);
+  EXPECT_EQ(planner.executedPointIndex("yellow"), 2);
+  ASSERT_TRUE(planner.activePoint().valid);
+  EXPECT_EQ(planner.activePoint().point_index, 2);
+}
+
+TEST(BladePathPlannerActiveIdentity, ActiveMayAdvanceAheadOfExecuted) {
+  wtb_planning::BladePathPlanner planner;
+  ASSERT_TRUE(request(&planner, geometry(), cloud(), "yellow").valid);
+  planner.updateExecutedPoint("yellow", 0);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 1));
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+  EXPECT_EQ(planner.executedPointIndex("yellow"), 0);
+  ASSERT_TRUE(planner.activePoint().valid);
+  EXPECT_EQ(planner.activePoint().point_index, 2);
+}
+
+TEST(BladePathPlannerActiveIdentity, ResetClearsActive) {
+  wtb_planning::BladePathPlanner planner;
+  ASSERT_TRUE(request(&planner, geometry(), cloud(), "yellow").valid);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+
+  planner.reset();
+  EXPECT_FALSE(planner.activePoint().valid);
+  EXPECT_TRUE(planner.activePoint().path_id.empty());
+  EXPECT_EQ(planner.activePoint().point_index, -1);
+}
+
+TEST(BladePathPlannerActiveIdentity, WrongPathActiveIsRejected) {
+  wtb_planning::BladePathPlanner planner;
+  ASSERT_TRUE(request(&planner, geometry(), cloud(), "yellow").valid);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+
+  EXPECT_FALSE(planner.updateActivePoint("red", 3));
+  ASSERT_TRUE(planner.activePoint().valid);
+  EXPECT_EQ(planner.activePoint().path_id, "yellow");
+  EXPECT_EQ(planner.activePoint().point_index, 2);
+}
+
+TEST(BladePathPlannerActiveIdentity, ActiveInputDoesNotChangeGeometry) {
+  wtb_planning::BladePathPlanner planner;
+  const auto before = request(&planner, geometry(), cloud(), "yellow");
+  ASSERT_TRUE(before.valid);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 2));
+
+  const auto after = request(&planner, geometry(), cloud(), "yellow");
+  ASSERT_TRUE(after.valid);
+  expectPathEqual(after.path, before.path);
+  EXPECT_EQ(planner.executedPointIndex("yellow"), -1);
 }
 
 TEST(BladePathPlannerCharacterization, ExecutedFeedbackRestoresCachedPointAfterRace) {

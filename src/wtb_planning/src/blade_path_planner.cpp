@@ -107,6 +107,7 @@ void BladePathPlanner::reset() {
   transition_cache_.clear();
   executed_indices_.clear();
   executed_points_.clear();
+  clearActivePoint();
   rolling_started_.clear();
   has_last_axes_ = false;
   has_locked_flight_bounds_ = false;
@@ -117,6 +118,31 @@ void BladePathPlanner::reset() {
 
 const std::map<std::string, InspectionPath>& BladePathPlanner::pathCache() const {
   return path_cache_;
+}
+
+const ActivePointIdentity& BladePathPlanner::activePoint() const {
+  return active_point_;
+}
+
+std::int32_t BladePathPlanner::executedPointIndex(
+    const std::string& path_id) const {
+  const auto found = executed_indices_.find(path_id);
+  return found == executed_indices_.end() ? -1 : found->second;
+}
+
+bool BladePathPlanner::updateActivePoint(const std::string& path_id,
+                                         std::int32_t point_index) {
+  if (path_id.empty() || path_id != requested_path_id_ || point_index < 0) {
+    return false;
+  }
+  active_point_.valid = true;
+  active_point_.path_id = path_id;
+  active_point_.point_index = point_index;
+  return true;
+}
+
+void BladePathPlanner::clearActivePoint() {
+  active_point_ = ActivePointIdentity();
 }
 
 void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
@@ -750,6 +776,7 @@ PlanningResult BladePathPlanner::plan(
     return result;
   }
   if (request.path_id != requested_path_id_) {
+    clearActivePoint();
     requested_path_id_ = request.path_id;
     if (request.path_id != "yellow") {
       has_tip_probe_base_ = false;

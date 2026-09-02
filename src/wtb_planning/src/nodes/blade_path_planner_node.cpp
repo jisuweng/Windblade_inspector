@@ -144,6 +144,7 @@ class BladePathPlannerNode {
   BladePathPlannerNode() : node_(), private_node_("~") {
     loadParameters();
     planner_.reset(new BladePathPlanner(planner_config_));
+    active_context_since_ = ros::Time::now();
 
     paths_publisher_ = node_.advertise<fans_move::InspectionPathArray>(
         paths_topic_, 1, true);
@@ -158,6 +159,8 @@ class BladePathPlannerNode {
         blade_points_topic_, 1, &BladePathPlannerNode::cloudCallback, this);
     request_subscriber_ = node_.subscribe(
         requested_path_topic_, 1, &BladePathPlannerNode::requestCallback, this);
+    active_point_subscriber_ = node_.subscribe(
+        active_point_topic_, 1, &BladePathPlannerNode::activePointCallback, this);
     executed_point_subscriber_ = node_.subscribe(
         executed_point_topic_, 1, &BladePathPlannerNode::executedPointCallback, this);
     transition_start_subscriber_ = node_.subscribe(
@@ -170,10 +173,10 @@ class BladePathPlannerNode {
         this);
     timer_ = node_.createTimer(ros::Duration(1.0 / publish_rate_),
                                &BladePathPlannerNode::timerCallback, this);
-    ROS_INFO("[SNAKE_PATH_CXX] ready bbox=%s cloud=%s request=%s active=%s output=%s",
+    ROS_INFO("[SNAKE_PATH_CXX] ready bbox=%s cloud=%s request=%s active=%s executed=%s output=%s",
              bbox_topic_.c_str(), blade_points_topic_.c_str(),
-             requested_path_topic_.c_str(), executed_point_topic_.c_str(),
-             paths_topic_.c_str());
+             requested_path_topic_.c_str(), active_point_topic_.c_str(),
+             executed_point_topic_.c_str(), paths_topic_.c_str());
   }
 
  private:
@@ -191,6 +194,8 @@ class BladePathPlannerNode {
     private_node_.param<std::string>("requested_path_topic",
                                      requested_path_topic_,
                                      "/blade_inspection/requested_path");
+    private_node_.param<std::string>("active_point_topic", active_point_topic_,
+                                     "/blade_inspection/active_point");
     private_node_.param<std::string>("executed_point_topic", executed_point_topic_,
                                      "/blade_inspection/executed_point");
     private_node_.param<std::string>("transition_start_topic",
@@ -283,6 +288,7 @@ class BladePathPlannerNode {
 
   void resetCurrentBlade(const ros::Time& required_cloud_stamp) {
     planner_->reset();
+    active_context_since_ = ros::Time::now();
     display_paths_.clear();
     blade_cloud_.clear();
     cloud_frame_.clear();
@@ -311,6 +317,8 @@ class BladePathPlannerNode {
       resetCurrentBlade(has_bbox_ ? bbox_.header.stamp : ros::Time(0));
     }
     if (requested.empty()) has_transition_start_ = false;
+    planner_->clearActivePoint();
+    active_context_since_ = ros::Time::now();
     requested_path_id_ = requested;
     has_last_signature_ = false;
     ROS_INFO("[SNAKE_PATH_CXX] requested segment: %s",
@@ -325,6 +333,8 @@ class BladePathPlannerNode {
     const std::string state = trim(message->data);
     if (state == master_state_) return;
     master_state_ = state;
+    planner_->clearActivePoint();
+    active_context_since_ = ros::Time::now();
     setRequestedPath(requestedForState(master_state_));
   }
 
@@ -364,6 +374,22 @@ class BladePathPlannerNode {
                                               message->observation_point.y,
                                               message->observation_point.z);
     planner_->updateExecutedPoint(point);
+  }
+
+  void activePointCallback(
+      const fans_move::InspectionPoint::ConstPtr& message) {
+    const std::string path_id = trim(message->path_id);
+    if (path_id.empty() || path_id != requested_path_id_ || !has_bbox_ ||
+        message->header.stamp.isZero() ||
+        message->header.stamp < active_context_since_ ||
+        message->header.frame_id.empty() ||
+        message->header.frame_id != bbox_.header.frame_id ||
+        message->point_index >
+            static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
+      return;
+    }
+    planner_->updateActivePoint(
+        path_id, static_cast<std::int32_t>(message->point_index));
   }
 
   void bboxCallback(const fans_move::BladeBBox::ConstPtr& message) {
@@ -583,6 +609,7 @@ class BladePathPlannerNode {
   ros::Subscriber bbox_subscriber_;
   ros::Subscriber cloud_subscriber_;
   ros::Subscriber request_subscriber_;
+  ros::Subscriber active_point_subscriber_;
   ros::Subscriber executed_point_subscriber_;
   ros::Subscriber transition_start_subscriber_;
   ros::Subscriber fsm_state_subscriber_;
@@ -597,6 +624,7 @@ class BladePathPlannerNode {
   std::string cloud_frame_;
   ros::Time cloud_stamp_;
   ros::Time required_cloud_stamp_;
+  ros::Time active_context_since_;
   Eigen::Vector3d transition_start_ = Eigen::Vector3d::Zero();
   bool has_transition_start_ = false;
   std::string requested_path_id_;
@@ -617,6 +645,7 @@ class BladePathPlannerNode {
   std::string markers_topic_;
   std::string approach_topic_;
   std::string requested_path_topic_;
+  std::string active_point_topic_;
   std::string executed_point_topic_;
   std::string transition_start_topic_;
   std::string fsm_state_topic_;

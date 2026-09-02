@@ -64,6 +64,12 @@ struct PlanningResult {
   InspectionPath path;
 };
 
+struct ActivePointIdentity {
+  bool valid = false;
+  std::string path_id;
+  std::int32_t point_index = -1;
+};
+
 class BladePathPlanner {
  public:
   explicit BladePathPlanner(
@@ -75,10 +81,15 @@ class BladePathPlanner {
   void updateExecutedPoint(const std::string& path_id,
                            std::int32_t point_index);
   void updateExecutedPoint(const InspectionPathPoint& point);
+  bool updateActivePoint(const std::string& path_id,
+                         std::int32_t point_index);
+  void clearActivePoint();
   void acceptGeometryRealignment(
       const wtb_perception::BladeGeometry& geometry);
   void reset();
 
+  const ActivePointIdentity& activePoint() const;
+  std::int32_t executedPointIndex(const std::string& path_id) const;
   const std::map<std::string, InspectionPath>& pathCache() const;
 
  private:
@@ -145,6 +156,7 @@ class BladePathPlanner {
   std::map<std::string, std::int32_t> executed_indices_;
   std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
       executed_points_;
+  ActivePointIdentity active_point_;
   std::map<std::string, bool> rolling_started_;
   bool has_last_axes_ = false;
   Eigen::Matrix3d last_axes_ = Eigen::Matrix3d::Identity();
