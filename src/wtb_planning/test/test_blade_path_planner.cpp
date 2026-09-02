@@ -406,6 +406,117 @@ TEST(BladePathPlannerShortHorizon, HorizonAdvancesWithAuthoritativeActive) {
   EXPECT_EQ(planner.executedPointIndex("yellow"), 12);
 }
 
+TEST(BladePathPlannerR5A3Characterization,
+     ActiveBeforeRealignmentCommitsTheThenCurrentSuccessor) {
+  wtb_planning::BladePathPlanner planner(densePlannerConfig());
+  const auto initial_geometry = geometry();
+  const auto initial = request(&planner, initial_geometry, cloud(), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GT(initial.path.points.size(), 16U);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 11));
+  const auto realigned_geometry = realignedGeometry(initial_geometry, 0.5);
+  planner.acceptGeometryRealignment(realigned_geometry);
+  const auto after_realign = request(&planner, realigned_geometry,
+                                     cloud(3.25, 0.5), "yellow");
+  ASSERT_TRUE(after_realign.valid) << after_realign.reason;
+  expectPointEqual(after_realign.path.points[11], initial.path.points[11]);
+  expectPointEqual(after_realign.path.points[12], initial.path.points[12]);
+  EXPECT_GT((after_realign.path.points[13].flight_point -
+             initial.path.points[13].flight_point).norm(), 0.4);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 12));
+  const auto after_active = request(&planner, realigned_geometry,
+                                    cloud(3.25, 0.5), "yellow");
+  ASSERT_TRUE(after_active.valid) << after_active.reason;
+  expectPointEqual(after_active.path.points[13], after_realign.path.points[13]);
+  EXPECT_GT((after_active.path.points[13].flight_point -
+             initial.path.points[13].flight_point).norm(), 0.4);
+}
+
+TEST(BladePathPlannerR5A3Characterization,
+     ActiveAdvanceBeforeRealignmentPreservesTheNextSuccessor) {
+  wtb_planning::BladePathPlanner planner(densePlannerConfig());
+  const auto initial_geometry = geometry();
+  const auto initial = request(&planner, initial_geometry, cloud(), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GT(initial.path.points.size(), 16U);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 11));
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 12));
+  const auto realigned_geometry = realignedGeometry(initial_geometry, 0.5);
+  planner.acceptGeometryRealignment(realigned_geometry);
+  const auto after = request(&planner, realigned_geometry, cloud(3.25, 0.5),
+                             "yellow");
+  ASSERT_TRUE(after.valid) << after.reason;
+  expectPointEqual(after.path.points[12], initial.path.points[12]);
+  expectPointEqual(after.path.points[13], initial.path.points[13]);
+  EXPECT_GT((after.path.points[14].flight_point -
+             initial.path.points[14].flight_point).norm(), 0.4);
+}
+
+TEST(BladePathPlannerR5A3Characterization,
+     RepeatedRealignmentContaminatesTheFutureSuccessorBeforeActiveAdvance) {
+  wtb_planning::BladePathPlanner planner(densePlannerConfig());
+  const auto initial_geometry = geometry();
+  const auto initial = request(&planner, initial_geometry, cloud(), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GT(initial.path.points.size(), 16U);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 11));
+  const auto first_geometry = realignedGeometry(initial_geometry, 0.5);
+  planner.acceptGeometryRealignment(first_geometry);
+  const auto first = request(&planner, first_geometry, cloud(3.25, 0.5),
+                             "yellow");
+  ASSERT_TRUE(first.valid) << first.reason;
+  const auto second_geometry = realignedGeometry(initial_geometry, 1.0);
+  planner.acceptGeometryRealignment(second_geometry);
+  const auto second = request(&planner, second_geometry, cloud(3.25, 1.0),
+                              "yellow");
+  ASSERT_TRUE(second.valid) << second.reason;
+  EXPECT_GT((second.path.points[13].flight_point -
+             first.path.points[13].flight_point).norm(), 0.4);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 12));
+  const auto after_active = request(&planner, second_geometry, cloud(3.25, 1.0),
+                                    "yellow");
+  ASSERT_TRUE(after_active.valid) << after_active.reason;
+  expectPointEqual(after_active.path.points[13], second.path.points[13]);
+  EXPECT_GT((after_active.path.points[13].flight_point -
+             initial.path.points[13].flight_point).norm(), 0.9);
+}
+
+TEST(BladePathPlannerR5A3Characterization,
+     ExecutedAndActiveInterleavingUsesTheLatestMutableCacheForNewHorizon) {
+  wtb_planning::BladePathPlanner planner(densePlannerConfig());
+  const auto initial_geometry = geometry();
+  const auto initial = request(&planner, initial_geometry, cloud(), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GT(initial.path.points.size(), 16U);
+
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 12));
+  planner.updateExecutedPoint(initial.path.points[11]);
+  const auto first_geometry = realignedGeometry(initial_geometry, 0.5);
+  planner.acceptGeometryRealignment(first_geometry);
+  const auto first = request(&planner, first_geometry, cloud(3.25, 0.5),
+                             "yellow");
+  ASSERT_TRUE(first.valid) << first.reason;
+  expectPointEqual(first.path.points[13], initial.path.points[13]);
+  EXPECT_GT((first.path.points[14].flight_point -
+             initial.path.points[14].flight_point).norm(), 0.4);
+
+  planner.updateExecutedPoint(first.path.points[12]);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 13));
+  const auto second_geometry = realignedGeometry(initial_geometry, 1.0);
+  planner.acceptGeometryRealignment(second_geometry);
+  const auto second = request(&planner, second_geometry, cloud(3.25, 1.0),
+                              "yellow");
+  ASSERT_TRUE(second.valid) << second.reason;
+  expectPointEqual(second.path.points[14], first.path.points[14]);
+  EXPECT_GT((second.path.points[14].flight_point -
+             initial.path.points[14].flight_point).norm(), 0.4);
+}
+
 TEST(BladePathPlannerShortHorizon, WrongPathActiveCannotCreateYellowHorizon) {
   wtb_planning::BladePathPlanner planner(densePlannerConfig());
   const auto initial_geometry = geometry();

@@ -50,7 +50,7 @@ struct BladePathPlannerConfig {
   double rolling_buffer_seconds = 3.0;
   double rolling_inspection_speed = 2.0;
   double rolling_transition_speed = 2.0;
-  double rolling_inspection_command_lookahead = 2.2;
+  double rolling_inspection_command_lookahead = 1.0;
   double rolling_transition_command_lookahead = 0.8;
   std::size_t rolling_min_section_points = 6U;
   double surface_band_fraction = 0.15;
@@ -144,7 +144,10 @@ class BladePathPlanner {
                                  const PathRequest& request,
                                  std::string* reason);
   void lockExecutedPrefix(InspectionPath* path) const;
-  bool lockExecutionHorizon(InspectionPath* path) const;
+  bool restoreExecutionCommitFrontier(InspectionPath* path) const;
+  bool extendExecutionCommitFrontier(const InspectionPath& source);
+  void pruneExecutionCommitFrontier(const std::string& path_id,
+                                    std::int32_t executed_index);
   void appendTipProbe(InspectionPath* path, std::size_t total_count,
                       const PointList& local_cloud,
                       const LocalGeometry& geometry,
@@ -157,6 +160,8 @@ class BladePathPlanner {
   std::map<std::string, std::int32_t> executed_indices_;
   std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
       executed_points_;
+  std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
+      execution_commit_frontier_;
   ActivePointIdentity active_point_;
   std::map<std::string, bool> rolling_started_;
   bool has_last_axes_ = false;

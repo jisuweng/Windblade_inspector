@@ -108,6 +108,7 @@ void BladePathPlanner::reset() {
   transition_cache_.clear();
   executed_indices_.clear();
   executed_points_.clear();
+  execution_commit_frontier_.clear();
   clearActivePoint();
   rolling_started_.clear();
   has_last_axes_ = false;
@@ -139,11 +140,16 @@ bool BladePathPlanner::updateActivePoint(const std::string& path_id,
   active_point_.valid = true;
   active_point_.path_id = path_id;
   active_point_.point_index = point_index;
+  const auto cached = path_cache_.find(path_id);
+  if (cached != path_cache_.end()) {
+    extendExecutionCommitFrontier(cached->second);
+  }
   return true;
 }
 
 void BladePathPlanner::clearActivePoint() {
   active_point_ = ActivePointIdentity();
+  execution_commit_frontier_.clear();
 }
 
 void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
@@ -151,7 +157,9 @@ void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
   if (!knownPath(path_id)) return;
   const auto found = executed_indices_.find(path_id);
   const std::int32_t previous = found == executed_indices_.end() ? -1 : found->second;
-  executed_indices_[path_id] = std::max(previous, point_index);
+  const std::int32_t executed = std::max(previous, point_index);
+  executed_indices_[path_id] = executed;
+  pruneExecutionCommitFrontier(path_id, executed);
   if (path_id == "yellow" && tip_probe_index_ >= 0 && point_index >= tip_probe_index_) {
     tip_probe_completed_ = true;
   }
@@ -726,22 +734,12 @@ void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
   }
 }
 
-bool BladePathPlanner::lockExecutionHorizon(InspectionPath* path) const {
-  if (!active_point_.valid || active_point_.path_id != path->path_id ||
-      path->face_id != path->path_id) {
-    return true;
-  }
-
-  const auto previous = path_cache_.find(path->path_id);
-  if (previous == path_cache_.end()) return false;
-  const auto active = std::find_if(
-      previous->second.points.begin(), previous->second.points.end(),
-      [this](const InspectionPathPoint& point) {
-        return point.point_index == active_point_.point_index;
-      });
-  if (active == previous->second.points.end()) return false;
-
-  const auto restore = [path](const InspectionPathPoint& protected_point) {
+bool BladePathPlanner::restoreExecutionCommitFrontier(
+    InspectionPath* path) const {
+  const auto frontier = execution_commit_frontier_.find(path->path_id);
+  if (frontier == execution_commit_frontier_.end()) return true;
+  for (const auto& item : frontier->second) {
+    const InspectionPathPoint& protected_point = item.second;
     const auto candidate = std::find_if(
         path->points.begin(), path->points.end(),
         [&protected_point](const InspectionPathPoint& point) {
@@ -749,17 +747,56 @@ bool BladePathPlanner::lockExecutionHorizon(InspectionPath* path) const {
         });
     if (candidate == path->points.end()) return false;
     *candidate = protected_point;
-    return true;
-  };
-  if (!restore(*active)) return false;
-
-  const auto successor = std::next(active);
-  if (successor != previous->second.points.end() &&
-      successor->point_index == active_point_.point_index + 1 &&
-      !restore(*successor)) {
-    return false;
   }
   return true;
+}
+
+bool BladePathPlanner::extendExecutionCommitFrontier(
+    const InspectionPath& source) {
+  if (!active_point_.valid || active_point_.path_id != source.path_id ||
+      source.face_id != source.path_id) {
+    return true;
+  }
+  const auto active = std::find_if(
+      source.points.begin(), source.points.end(), [this](
+          const InspectionPathPoint& point) {
+        return point.point_index == active_point_.point_index;
+      });
+  if (active == source.points.end()) return false;
+
+  const double lookahead = source.face_id == "transition"
+      ? config_.rolling_transition_command_lookahead
+      : config_.rolling_inspection_command_lookahead;
+  auto& frontier = execution_commit_frontier_[source.path_id];
+  const auto commit = [&frontier](const InspectionPathPoint& point) {
+    frontier.emplace(point.point_index, point);
+  };
+  commit(*active);
+
+  double remaining = std::max(0.0, lookahead);
+  Eigen::Vector3d previous_flight = active->flight_point;
+  for (auto candidate = std::next(active); candidate != source.points.end();
+       ++candidate) {
+    if (candidate->point_index <= active->point_index) continue;
+    const double length = (candidate->flight_point - previous_flight).norm();
+    commit(*candidate);
+    if (length > kEpsilon && remaining <= length + kEpsilon) break;
+    remaining = std::max(0.0, remaining - length);
+    previous_flight = candidate->flight_point;
+  }
+  return true;
+}
+
+void BladePathPlanner::pruneExecutionCommitFrontier(
+    const std::string& path_id, std::int32_t executed_index) {
+  const auto found = execution_commit_frontier_.find(path_id);
+  if (found == execution_commit_frontier_.end()) return;
+  auto& frontier = found->second;
+  for (auto point = frontier.begin(); point != frontier.end() &&
+       point->first <= executed_index;) {
+    point = frontier.erase(point);
+  }
+  if (frontier.empty()) execution_commit_frontier_.erase(found);
 }
 
 void BladePathPlanner::appendTipProbe(
@@ -841,8 +878,8 @@ PlanningResult BladePathPlanner::plan(
         rolling_started_[request.path_id]) {
       path = cached_final->second;
       lockExecutedPrefix(&path);
-      if (!lockExecutionHorizon(&path)) {
-        result.reason = "active point missing from cached path";
+      if (!restoreExecutionCommitFrontier(&path)) {
+        result.reason = "committed point missing from regenerated path";
         return result;
       }
       path_cache_[request.path_id] = path;
@@ -894,8 +931,17 @@ PlanningResult BladePathPlanner::plan(
     path.points.resize(rollingLimit(request.path_id, total_count));
   }
   lockExecutedPrefix(&path);
-  if (!lockExecutionHorizon(&path)) {
-    result.reason = "active point missing from cached path";
+  const bool active_is_committed = !active_point_.valid ||
+      active_point_.path_id != path.path_id ||
+      (execution_commit_frontier_.count(path.path_id) != 0U &&
+       execution_commit_frontier_.at(path.path_id).count(
+           active_point_.point_index) != 0U);
+  if (!active_is_committed && !extendExecutionCommitFrontier(path)) {
+    result.reason = "active point missing from planned path";
+    return result;
+  }
+  if (!restoreExecutionCommitFrontier(&path)) {
+    result.reason = "committed point missing from regenerated path";
     return result;
   }
   const std::size_t released_before_probe = path.points.size();

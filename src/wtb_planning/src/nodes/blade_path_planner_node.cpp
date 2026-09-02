@@ -253,7 +253,7 @@ class BladePathPlannerNode {
         std::max(0.05, planner_config_.rolling_transition_speed);
     private_node_.param("rolling_inspection_command_lookahead",
                         planner_config_.rolling_inspection_command_lookahead,
-                        2.2);
+                        1.0);
     planner_config_.rolling_inspection_command_lookahead = std::max(
         0.0, planner_config_.rolling_inspection_command_lookahead);
     private_node_.param("rolling_transition_command_lookahead",
