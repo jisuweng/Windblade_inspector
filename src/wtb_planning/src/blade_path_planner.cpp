@@ -179,6 +179,12 @@ void BladePathPlanner::updateExecutedPoint(const InspectionPathPoint& point) {
 
 void BladePathPlanner::acceptGeometryRealignment(
     const wtb_perception::BladeGeometry& geometry) {
+  if (active_point_.valid) {
+    const auto cached = path_cache_.find(active_point_.path_id);
+    if (cached != path_cache_.end()) {
+      extendExecutionCommitFrontier(cached->second, true);
+    }
+  }
   has_last_axes_ = false;
   if (geometry.frozen) {
     has_locked_flight_bounds_ = false;
@@ -753,7 +759,7 @@ bool BladePathPlanner::restoreExecutionCommitFrontier(
 }
 
 bool BladePathPlanner::extendExecutionCommitFrontier(
-    const InspectionPath& source) {
+    const InspectionPath& source, bool include_handoff) {
   if (!active_point_.valid || active_point_.path_id != source.path_id ||
       source.face_id != source.path_id) {
     return true;
@@ -781,7 +787,14 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
     if (candidate->point_index <= active->point_index) continue;
     const double length = (candidate->flight_point - previous_flight).norm();
     commit(*candidate);
-    if (length > kEpsilon && remaining <= length + kEpsilon) break;
+    if (length > kEpsilon && remaining <= length + kEpsilon) {
+      if (!include_handoff) break;
+      // A geometry update can reach the planner between executor callbacks.
+      // Keep one handoff identity from the last dispatched snapshot stable.
+      const auto handoff = std::next(candidate);
+      if (handoff != source.points.end()) commit(*handoff);
+      break;
+    }
     remaining = std::max(0.0, remaining - length);
     previous_flight = candidate->flight_point;
   }
@@ -793,7 +806,9 @@ void BladePathPlanner::advanceExecutionCommitFrontier(
   const auto cached = path_cache_.find(path_id);
   const auto executed = executed_points_.find(path_id);
   if (cached == path_cache_.end() || executed == executed_points_.end() ||
-      cached->second.face_id != path_id) {
+      cached->second.face_id != path_id || !active_point_.valid ||
+      active_point_.path_id != path_id ||
+      active_point_.point_index > executed_index) {
     return;
   }
   const auto completed = executed->second.find(executed_index);
