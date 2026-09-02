@@ -174,6 +174,7 @@ void BladePathPlanner::updateExecutedPoint(const InspectionPathPoint& point) {
   }
   updateExecutedPoint(point.path_id, point.point_index);
   executed_points_[point.path_id][point.point_index] = point;
+  advanceExecutionCommitFrontier(point.path_id, point.point_index);
 }
 
 void BladePathPlanner::acceptGeometryRealignment(
@@ -785,6 +786,39 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
     previous_flight = candidate->flight_point;
   }
   return true;
+}
+
+void BladePathPlanner::advanceExecutionCommitFrontier(
+    const std::string& path_id, std::int32_t executed_index) {
+  const auto cached = path_cache_.find(path_id);
+  const auto executed = executed_points_.find(path_id);
+  if (cached == path_cache_.end() || executed == executed_points_.end() ||
+      cached->second.face_id != path_id) {
+    return;
+  }
+  const auto completed = executed->second.find(executed_index);
+  if (completed == executed->second.end()) return;
+
+  auto& frontier = execution_commit_frontier_[path_id];
+  const auto pointFor = [&frontier](const InspectionPathPoint& candidate)
+      -> const InspectionPathPoint& {
+    const auto protected_point = frontier.find(candidate.point_index);
+    return protected_point == frontier.end() ? candidate : protected_point->second;
+  };
+  const double lookahead = cached->second.face_id == "transition"
+      ? config_.rolling_transition_command_lookahead
+      : config_.rolling_inspection_command_lookahead;
+  double remaining = std::max(0.0, lookahead);
+  Eigen::Vector3d previous_flight = completed->second.flight_point;
+  for (const InspectionPathPoint& candidate : cached->second.points) {
+    if (candidate.point_index <= executed_index) continue;
+    const InspectionPathPoint& point = pointFor(candidate);
+    frontier.emplace(point.point_index, point);
+    const double length = (point.flight_point - previous_flight).norm();
+    if (length > kEpsilon && remaining <= length + kEpsilon) break;
+    remaining = std::max(0.0, remaining - length);
+    previous_flight = point.flight_point;
+  }
 }
 
 void BladePathPlanner::pruneExecutionCommitFrontier(
