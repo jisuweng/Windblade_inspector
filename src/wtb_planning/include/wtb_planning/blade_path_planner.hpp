@@ -146,7 +146,7 @@ class BladePathPlanner {
   void lockExecutedPrefix(InspectionPath* path) const;
   bool restoreExecutionCommitFrontier(InspectionPath* path) const;
   bool extendExecutionCommitFrontier(const InspectionPath& source,
-                                     bool include_handoff = false);
+                                     bool preserve_released_snapshot = false);
   void advanceExecutionCommitFrontier(const std::string& path_id,
                                       std::int32_t executed_index);
   void pruneExecutionCommitFrontier(const std::string& path_id,

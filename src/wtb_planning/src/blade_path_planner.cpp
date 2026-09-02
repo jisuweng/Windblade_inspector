@@ -759,7 +759,7 @@ bool BladePathPlanner::restoreExecutionCommitFrontier(
 }
 
 bool BladePathPlanner::extendExecutionCommitFrontier(
-    const InspectionPath& source, bool include_handoff) {
+    const InspectionPath& source, bool preserve_released_snapshot) {
   if (!active_point_.valid || active_point_.path_id != source.path_id ||
       source.face_id != source.path_id) {
     return true;
@@ -780,6 +780,17 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
   };
   commit(*active);
 
+  if (preserve_released_snapshot && !source.finalized) {
+    // Geometry can change while the executor still holds this published rolling
+    // snapshot. Preserve its released suffix; executed feedback prunes it as
+    // ownership advances and later output windows can then regenerate.
+    for (auto candidate = std::next(active); candidate != source.points.end();
+         ++candidate) {
+      commit(*candidate);
+    }
+    return true;
+  }
+
   double remaining = std::max(0.0, lookahead);
   Eigen::Vector3d previous_flight = active->flight_point;
   for (auto candidate = std::next(active); candidate != source.points.end();
@@ -788,11 +799,10 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
     const double length = (candidate->flight_point - previous_flight).norm();
     commit(*candidate);
     if (length > kEpsilon && remaining <= length + kEpsilon) {
-      if (!include_handoff) break;
-      // A geometry update can reach the planner between executor callbacks.
-      // Keep one handoff identity from the last dispatched snapshot stable.
-      const auto handoff = std::next(candidate);
-      if (handoff != source.points.end()) commit(*handoff);
+      if (preserve_released_snapshot) {
+        const auto handoff = std::next(candidate);
+        if (handoff != source.points.end()) commit(*handoff);
+      }
       break;
     }
     remaining = std::max(0.0, remaining - length);
