@@ -144,6 +144,7 @@ class BladePathPlanner {
                                  const PathRequest& request,
                                  std::string* reason);
   void lockExecutedPrefix(InspectionPath* path) const;
+  bool lockExecutionHorizon(InspectionPath* path) const;
   void appendTipProbe(InspectionPath* path, std::size_t total_count,
                       const PointList& local_cloud,
                       const LocalGeometry& geometry,

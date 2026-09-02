@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -725,6 +726,42 @@ void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
   }
 }
 
+bool BladePathPlanner::lockExecutionHorizon(InspectionPath* path) const {
+  if (!active_point_.valid || active_point_.path_id != path->path_id ||
+      path->face_id != path->path_id) {
+    return true;
+  }
+
+  const auto previous = path_cache_.find(path->path_id);
+  if (previous == path_cache_.end()) return false;
+  const auto active = std::find_if(
+      previous->second.points.begin(), previous->second.points.end(),
+      [this](const InspectionPathPoint& point) {
+        return point.point_index == active_point_.point_index;
+      });
+  if (active == previous->second.points.end()) return false;
+
+  const auto restore = [path](const InspectionPathPoint& protected_point) {
+    const auto candidate = std::find_if(
+        path->points.begin(), path->points.end(),
+        [&protected_point](const InspectionPathPoint& point) {
+          return point.point_index == protected_point.point_index;
+        });
+    if (candidate == path->points.end()) return false;
+    *candidate = protected_point;
+    return true;
+  };
+  if (!restore(*active)) return false;
+
+  const auto successor = std::next(active);
+  if (successor != previous->second.points.end() &&
+      successor->point_index == active_point_.point_index + 1 &&
+      !restore(*successor)) {
+    return false;
+  }
+  return true;
+}
+
 void BladePathPlanner::appendTipProbe(
     InspectionPath* path, std::size_t total_count,
     const PointList& local_cloud, const LocalGeometry& geometry,
@@ -804,6 +841,10 @@ PlanningResult BladePathPlanner::plan(
         rolling_started_[request.path_id]) {
       path = cached_final->second;
       lockExecutedPrefix(&path);
+      if (!lockExecutionHorizon(&path)) {
+        result.reason = "active point missing from cached path";
+        return result;
+      }
       path_cache_[request.path_id] = path;
       result.valid = true;
       result.reason = "ok";
@@ -853,6 +894,10 @@ PlanningResult BladePathPlanner::plan(
     path.points.resize(rollingLimit(request.path_id, total_count));
   }
   lockExecutedPrefix(&path);
+  if (!lockExecutionHorizon(&path)) {
+    result.reason = "active point missing from cached path";
+    return result;
+  }
   const std::size_t released_before_probe = path.points.size();
   appendTipProbe(&path, total_count, local_cloud, geometry, request);
   if (request.path_id == "yellow" && tip_probe_completed_ && has_tip_probe_base_ &&
