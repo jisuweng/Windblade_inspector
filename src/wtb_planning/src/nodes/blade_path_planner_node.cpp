@@ -14,9 +14,6 @@
 #include <vector>
 
 #include <fans_move/BladeBBox.h>
-#include <fans_move/InspectionPath.h>
-#include <fans_move/InspectionPathArray.h>
-#include <fans_move/InspectionPoint.h>
 #include <geometry_msgs/PointStamped.h>
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
@@ -26,6 +23,9 @@
 #include <visualization_msgs/Marker.h>
 #include <visualization_msgs/MarkerArray.h>
 #include <wtb_perception/blade/blade_geometry_ros.hpp>
+#include <wtb_interfaces/InspectionPath.h>
+#include <wtb_interfaces/InspectionPathArray.h>
+#include <wtb_interfaces/InspectionPoint.h>
 
 #include "wtb_planning/blade_executor_ros.hpp"
 
@@ -148,7 +148,7 @@ class BladePathPlannerNode {
     planner_.reset(new BladePathPlanner(planner_config_));
     active_context_since_ = ros::Time::now();
 
-    paths_publisher_ = node_.advertise<fans_move::InspectionPathArray>(
+    paths_publisher_ = node_.advertise<wtb_interfaces::InspectionPathArray>(
         paths_topic_, 1, true);
     markers_publisher_ = node_.advertise<visualization_msgs::MarkerArray>(
         markers_topic_, 1, true);
@@ -382,7 +382,7 @@ class BladePathPlannerNode {
   }
 
   void executedPointCallback(
-      const fans_move::InspectionPoint::ConstPtr& message) {
+      const wtb_interfaces::InspectionPoint::ConstPtr& message) {
     const std::string path_id = trim(message->path_id);
     if (!knownPath(path_id) || path_id.empty()) return;
     InspectionPathPoint point;
@@ -399,7 +399,7 @@ class BladePathPlannerNode {
   }
 
   void activePointCallback(
-      const fans_move::InspectionPoint::ConstPtr& message) {
+      const wtb_interfaces::InspectionPoint::ConstPtr& message) {
     const std::string path_id = trim(message->path_id);
     if (path_id.empty() || path_id != requested_path_id_ || !has_bbox_ ||
         message->header.stamp.isZero() ||
@@ -502,8 +502,8 @@ class BladePathPlannerNode {
     required_cloud_stamp_ = ros::Time(0);
   }
 
-  fans_move::InspectionPath toRosPath(const InspectionPath& source) const {
-    fans_move::InspectionPath message;
+  wtb_interfaces::InspectionPath toRosPath(const InspectionPath& source) const {
+    wtb_interfaces::InspectionPath message;
     message.header = bbox_.header;
     message.path_id = source.path_id;
     message.face_id = source.face_id;
@@ -511,7 +511,7 @@ class BladePathPlannerNode {
     message.finalized = source.finalized;
     message.points.reserve(source.points.size());
     for (const auto& source_point : source.points) {
-      fans_move::InspectionPoint point;
+      wtb_interfaces::InspectionPoint point;
       point.header = message.header;
       point.path_id = source_point.path_id;
       point.face_id = source.face_id;
@@ -610,7 +610,7 @@ class BladePathPlannerNode {
     display_paths_[result.path.path_id] = result.path;
     ++path_version_;
     ++snapshot_seq_;
-    fans_move::InspectionPathArray message;
+    wtb_interfaces::InspectionPathArray message;
     message.header = bbox_.header;
     message.execution_epoch = execution_authority_.epoch;
     message.blade_id = execution_authority_.current_blade_id;

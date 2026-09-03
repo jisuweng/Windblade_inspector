@@ -10,6 +10,9 @@ find_package(catkin REQUIRED COMPONENTS
 add_message_files(
   FILES
   ActivePointPair.msg
+  InspectionPoint.msg
+  InspectionPath.msg
+  InspectionPathArray.msg
   MissionStatus.msg
 )
 

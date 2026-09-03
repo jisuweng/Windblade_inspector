@@ -40,7 +40,7 @@ automatic_tower_profile_filter
 - `blade_bbox_inspection_planner.py` 的 `/inspection_paths` 是 RViz
   `MarkerArray` 可视化，不是飞控执行路径。
 - 真正被执行器消费的路径是
-  `/blade_inspection/paths`，消息类型为 `fans_move/InspectionPathArray`，
+  `/blade_inspection/paths`，消息类型为 `wtb_interfaces/InspectionPathArray`，
   由 `blade_control_flight_point_generator.py` 的 `snake` 模式发布。
 - `blade_control_flight_point_generator.py` 仍包含旧的
   `BladeControlFlightPointGenerator` 和 `generation_mode=legacy` 分支；当前

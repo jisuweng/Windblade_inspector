@@ -233,7 +233,7 @@
 | `/bri_points` | `PoseArray` | BRI 几何 |
 | `/wtb/tower_profile/axis_reference` | `PointStamped` | 塔轴参考 |
 | `/blade_inspection/requested_path` | `String` | 当前请求段 |
-| `/blade_inspection/active_point` | `fans_move/InspectionPoint` | 黄色方向修正采样 |
+| `/blade_inspection/active_point` | `wtb_interfaces/InspectionPoint` | 黄色方向修正采样 |
 | `/wtb/cloud_without_tower` | `PointCloud2` | 叶片点提取；严格 frame match；记录 cloud/extension stamp |
 
 ### Publishers / Service

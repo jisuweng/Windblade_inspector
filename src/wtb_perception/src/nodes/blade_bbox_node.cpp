@@ -12,7 +12,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <fans_move/InspectionPoint.h>
+#include <wtb_interfaces/InspectionPoint.h>
 #include <geometry_msgs/PointStamped.h>
 #include <geometry_msgs/PoseArray.h>
 #include <geometry_msgs/Vector3Stamped.h>
@@ -665,7 +665,7 @@ class BladeBBoxNode {
     if (geometry.valid) publishAll(geometry, message->header.stamp);
   }
 
-  void activePointCallback(const fans_move::InspectionPointConstPtr& message) {
+  void activePointCallback(const wtb_interfaces::InspectionPointConstPtr& message) {
     if (message->face_id != "yellow") return;
     const Eigen::Vector3d point(message->observation_point.x,
                                 message->observation_point.y,
