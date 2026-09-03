@@ -10,6 +10,7 @@
 #include <std_msgs/String.h>
 
 #include "wtb_control/control_math.hpp"
+#include "wtb_control/control_health.hpp"
 #include "wtb_control/controller_utils.hpp"
 #include "wtb_control/mission_status_wire.hpp"
 
@@ -85,6 +86,8 @@ ControllerNode::ControllerNode()
   target_reached_pub_ =
       nh_.advertise<std_msgs::Header>(target_reached_topic_, 1);
   ready_pub_ = nh_.advertise<std_msgs::Bool>(ready_topic_, 1, true);
+  control_health_pub_ =
+      nh_.advertise<wtb_interfaces::ControlHealth>("/wtb/control/health", 1);
   status_pub_ = nh_.advertise<std_msgs::String>(status_topic_, 1, true);
   fault_pub_ = nh_.advertise<std_msgs::String>(fault_topic_, 10);
 
@@ -365,6 +368,12 @@ void ControllerNode::publishReadyLocked(const bool ready) {
   ready_pub_.publish(message);
 }
 
+void ControllerNode::publishControlHealthLocked(const ros::Time& now,
+                                                const bool ready) {
+  control_health_pub_.publish(
+      makeControlHealth(now, ready, have_mavros_state_, mavros_state_));
+}
+
 void ControllerNode::publishCommandLocked(const Reference& reference,
                                           const double dt,
                                           const bool force_hold) {
@@ -503,6 +512,7 @@ void ControllerNode::timerCallback(const ros::TimerEvent&) {
 
   const bool vehicle_ready = vehicleInputsReadyLocked(now);
   publishReadyLocked(vehicle_ready);
+  publishControlHealthLocked(now, vehicle_ready);
   const VehicleStateSnapshot vehicle = vehicleSnapshotLocked(now);
   publishReferenceValidityLocked(control_manager_.referenceValid(vehicle, now),
                                  now);

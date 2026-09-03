@@ -28,6 +28,7 @@ include_directories(
 
 add_executable(controller_node
   src/command_limiter.cpp
+  src/control_health.cpp
   src/control_manager.cpp
   src/controller_node.cpp
   src/hub_controller.cpp
@@ -64,6 +65,7 @@ if(CATKIN_ENABLE_TESTING)
     test/test_control_manager.cpp
     src/blade_controller.cpp
     src/command_limiter.cpp
+    src/control_health.cpp
     src/control_manager.cpp
     src/hub_controller.cpp
     src/mission_status_wire.cpp
@@ -96,6 +98,7 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_mission_fsm
     test/test_mission_fsm.cpp
     src/mission_fsm.cpp
+    src/safety_requirements.cpp
   )
   if(TARGET test_mission_fsm)
     target_link_libraries(test_mission_fsm ${catkin_LIBRARIES})

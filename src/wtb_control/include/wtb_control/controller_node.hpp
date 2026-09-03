@@ -16,6 +16,7 @@
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
 #include <wtb_interfaces/ActivePointPair.h>
+#include <wtb_interfaces/ControlHealth.h>
 #include <wtb_interfaces/MissionStatus.h>
 
 #include "wtb_control/command_limiter.hpp"
@@ -62,6 +63,7 @@ class ControllerNode : private ControllerConfig {
   // Shared limiting, safety gates and sole command outlet.
   void publishReferenceValidityLocked(bool valid, const ros::Time& now);
   void publishReadyLocked(bool ready);
+  void publishControlHealthLocked(const ros::Time& now, bool ready);
   void publishCommandLocked(const Reference& reference, double dt,
                             bool force_hold);
   void publishStatusLocked(const std::string& phase,
@@ -114,6 +116,7 @@ class ControllerNode : private ControllerConfig {
   ros::Publisher reference_epoch_pub_;
   ros::Publisher target_reached_pub_;
   ros::Publisher ready_pub_;
+  ros::Publisher control_health_pub_;
   ros::Publisher status_pub_;
   ros::Publisher fault_pub_;
   ros::Subscriber odom_sub_;

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "wtb_control/mission_fsm.hpp"
+#include "wtb_control/safety_requirements.hpp"
 
 namespace wc = wtb_control;
 
@@ -216,6 +217,68 @@ TEST(MissionFsm, ConvertsBladeFaultToTypedMissionError) {
   EXPECT_EQ(fsm.snapshot().blade_state, wc::BladeState::FAILED);
   EXPECT_EQ(fsm.snapshot().fault_reason, wc::FaultReason::BLADE_FAILED);
   EXPECT_EQ(fsm.snapshot().compatibility_state, "INSPECTION_ERROR");
+}
+
+TEST(SafetyRequirements, SelectsExistingCloudAuthoritiesByMissionContext) {
+  wc::SafetyRequirements requirements = wc::safetyRequirementsFor(
+      wc::MissionState::TOWER_CLIMB, wc::HubState::INACTIVE,
+      wc::BladeState::INACTIVE);
+  EXPECT_EQ(requirements.cloud, wc::RequiredCloud::CURRENT_CLOUD_WORLD);
+  EXPECT_STREQ(wc::cloudAuthorityTopic(requirements.cloud),
+               "/wtb/current_cloud_world");
+
+  requirements = wc::safetyRequirementsFor(
+      wc::MissionState::HUB_PROCESS, wc::HubState::WAIT_GEOMETRY,
+      wc::BladeState::INACTIVE);
+  EXPECT_EQ(requirements.cloud, wc::RequiredCloud::OCCUPIED_CLOUD);
+  EXPECT_STREQ(wc::cloudAuthorityTopic(requirements.cloud),
+               "/wtb/occupied_cloud");
+
+  requirements = wc::safetyRequirementsFor(
+      wc::MissionState::BLADE_INSPECTION, wc::HubState::INACTIVE,
+      wc::BladeState::BUILD_BBOX);
+  EXPECT_EQ(requirements.cloud, wc::RequiredCloud::CLOUD_WITHOUT_TOWER);
+  EXPECT_STREQ(wc::cloudAuthorityTopic(requirements.cloud),
+               "/wtb/cloud_without_tower");
+}
+
+TEST(SafetyRequirements, SelectsExistingTargetAuthoritiesByMissionContext) {
+  wc::SafetyRequirements requirements = wc::safetyRequirementsFor(
+      wc::MissionState::HUB_PROCESS, wc::HubState::ALIGN_TARGET,
+      wc::BladeState::INACTIVE);
+  EXPECT_EQ(requirements.target,
+            wc::RequiredTarget::HUB_CONTROL_REFERENCE);
+  EXPECT_STREQ(wc::targetAuthorityTopic(requirements.target),
+               "/wtb/control/reference_valid");
+
+  requirements = wc::safetyRequirementsFor(
+      wc::MissionState::BLADE_INSPECTION, wc::HubState::INACTIVE,
+      wc::BladeState::EXECUTE_PATH);
+  EXPECT_EQ(requirements.target,
+            wc::RequiredTarget::BLADE_ACTIVE_POINT_PAIR);
+  EXPECT_STREQ(wc::targetAuthorityTopic(requirements.target),
+               "/wtb/blade_inspection/active_point_pair");
+}
+
+TEST(SafetyRequirements, OmitsCloudAndTargetForIrrelevantPhases) {
+  for (const wc::MissionState state :
+       {wc::MissionState::INIT, wc::MissionState::WAIT_READY,
+        wc::MissionState::FINISHED, wc::MissionState::ERROR}) {
+    const wc::SafetyRequirements requirements = wc::safetyRequirementsFor(
+        state, wc::HubState::INACTIVE, wc::BladeState::INACTIVE);
+    EXPECT_EQ(requirements.cloud, wc::RequiredCloud::NONE);
+    EXPECT_EQ(requirements.target, wc::RequiredTarget::NONE);
+  }
+
+  const wc::SafetyRequirements blade_build = wc::safetyRequirementsFor(
+      wc::MissionState::BLADE_INSPECTION, wc::HubState::INACTIVE,
+      wc::BladeState::BUILD_BBOX);
+  EXPECT_EQ(blade_build.target, wc::RequiredTarget::NONE);
+
+  const wc::SafetyRequirements blade_return = wc::safetyRequirementsFor(
+      wc::MissionState::BLADE_INSPECTION, wc::HubState::INACTIVE,
+      wc::BladeState::RETURN);
+  EXPECT_EQ(blade_return.cloud, wc::RequiredCloud::NONE);
 }
 
 int main(int argc, char** argv) {

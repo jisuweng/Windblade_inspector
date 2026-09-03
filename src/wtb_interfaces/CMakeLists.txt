@@ -11,6 +11,7 @@ add_message_files(
   FILES
   ActivePointPair.msg
   BladeBBox.msg
+  ControlHealth.msg
   InspectionPoint.msg
   InspectionPath.msg
   InspectionPathArray.msg

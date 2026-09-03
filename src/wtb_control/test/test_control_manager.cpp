@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "wtb_control/control_health.hpp"
 #include "wtb_control/control_manager.hpp"
 
 namespace wc = wtb_control;
@@ -232,6 +233,31 @@ TEST_F(ControlManagerTest, BladeFaultPropagatesAsEventData) {
   EXPECT_TRUE(result.blade_fault_due);
   EXPECT_EQ(result.blade_fault_epoch, 1u);
   EXPECT_EQ(result.blade_fault_text, "active blade reference expired");
+}
+
+TEST(ControlHealth, ReflectsExistingVehicleReadinessAndModeObservation) {
+  mavros_msgs::State state;
+  state.connected = true;
+  state.mode = "OFFBOARD";
+  const wtb_interfaces::ControlHealth health =
+      wc::makeControlHealth(timeAt(42.0), true, true, state);
+
+  EXPECT_EQ(health.header.stamp, timeAt(42.0));
+  EXPECT_TRUE(health.ready);
+  EXPECT_TRUE(health.mavros_connected);
+  EXPECT_TRUE(health.offboard);
+
+  state.mode = "POSCTL";
+  const wtb_interfaces::ControlHealth not_offboard =
+      wc::makeControlHealth(timeAt(43.0), false, true, state);
+  EXPECT_FALSE(not_offboard.ready);
+  EXPECT_TRUE(not_offboard.mavros_connected);
+  EXPECT_FALSE(not_offboard.offboard);
+
+  const wtb_interfaces::ControlHealth unavailable =
+      wc::makeControlHealth(timeAt(44.0), false, false, state);
+  EXPECT_FALSE(unavailable.mavros_connected);
+  EXPECT_FALSE(unavailable.offboard);
 }
 
 int main(int argc, char** argv) {
