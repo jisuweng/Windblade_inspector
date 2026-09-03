@@ -43,6 +43,7 @@ add_library(wtb_perception_core
   src/blade/blade_geometry_ros.cpp
   src/front_geometry_detector.cpp
   src/fermat_refiner.cpp
+  src/hub_refine_fsm.cpp
   src/hub_refine_manager.cpp
   src/blade_rest_angle_estimator.cpp
   src/tower/tower_cloud_filter.cpp

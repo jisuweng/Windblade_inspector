@@ -46,18 +46,6 @@ geometry_msgs::Point pointMessage(const Eigen::Vector3d& value) {
   return point;
 }
 
-bool validIdentity(const std_msgs::Header& header) {
-  return header.seq > 0 && !header.stamp.isZero() &&
-         !normalizedFrame(header.frame_id).empty();
-}
-
-bool sameIdentity(const std_msgs::Header& left,
-                  const std_msgs::Header& right) {
-  return validIdentity(left) && validIdentity(right) &&
-         left.seq == right.seq && left.stamp == right.stamp &&
-         normalizedFrame(left.frame_id) == normalizedFrame(right.frame_id);
-}
-
 }  // namespace
 
 class HubRefineNode {
@@ -580,19 +568,19 @@ class HubRefineNode {
   }
 
   geometry_msgs::PoseStamped makeTarget(const HubRefineTarget& target) const {
-    geometry_msgs::PoseStamped target;
-    target.header.frame_id = frame_id_;
+    geometry_msgs::PoseStamped pose;
+    pose.header.frame_id = frame_id_;
     const Eigen::Vector3d position = target.position;
-    target.pose.position = pointMessage(position);
+    pose.pose.position = pointMessage(position);
     const Eigen::Vector3d look = target.hub - position;
     if (std::hypot(look.x(), look.y()) > 1.0e-9) {
       const double yaw = std::atan2(look.y(), look.x());
-      target.pose.orientation.z = std::sin(0.5 * yaw);
-      target.pose.orientation.w = std::cos(0.5 * yaw);
+      pose.pose.orientation.z = std::sin(0.5 * yaw);
+      pose.pose.orientation.w = std::cos(0.5 * yaw);
     } else {
-      target.pose.orientation.w = 1.0;
+      pose.pose.orientation.w = 1.0;
     }
-    return target;
+    return pose;
   }
 
   void heartbeatCallback(const ros::TimerEvent&) {

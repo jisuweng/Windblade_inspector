@@ -6,6 +6,7 @@
 #include "wtb_perception/blade_rest_angle_estimator.hpp"
 #include "wtb_perception/fermat_refiner.hpp"
 #include "wtb_perception/hub_refine_fsm.hpp"
+#include "wtb_perception/hub_refine_manager.hpp"
 
 namespace wp = wtb_perception;
 namespace {
@@ -124,6 +125,23 @@ TEST(HubRefineFsm, RequiresFreshMapAfterCoarseGeometry) {
   update = fsm.update(context);
   EXPECT_TRUE(update.run_search);
   EXPECT_EQ(fsm.snapshot().phase, wp::FermatPhase::SEARCHING_BRI);
+}
+
+TEST(HubRefineManager, RejectsCoarseGeometryAfterSessionStarts) {
+  wp::HubRefineManagerConfig config;
+  config.fsm.require_climb_stop = false;
+  wp::HubRefineManager manager(config);
+  manager.setOdometry(Eigen::Vector3d::Zero(), true, 1.0);
+  manager.setCoarseReady(true);
+  manager.setCoarseNormal(Eigen::Vector3d::UnitX());
+  manager.setCoarsePlane(Eigen::Vector3d::Zero());
+  manager.setOccupancy({}, 7, 1.0);
+  manager.update(1.0, 1.0);
+  EXPECT_EQ(manager.snapshot().phase, wp::FermatPhase::WAIT_NEW_OCCUPANCY_MAP);
+  manager.setCoarseNormal(Eigen::Vector3d::UnitY());
+  manager.setOccupancy({}, 8, 2.0);
+  manager.update(2.0, 2.0);
+  EXPECT_NE(manager.status(), wp::HubRefineTaskStatus::IDLE);
 }
 
 }  // namespace

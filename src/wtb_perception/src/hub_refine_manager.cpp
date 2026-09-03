@@ -9,7 +9,8 @@
 namespace wtb_perception {
 
 HubRefineManager::HubRefineManager(const HubRefineManagerConfig& config)
-    : config_(config), refiner_(config.refinement), fsm_(config.fsm) {}
+    : config_(config), refiner_(config.refinement), fsm_(config.fsm),
+      climb_stop_latched_(!config.fsm.require_climb_stop) {}
 void HubRefineManager::setOccupancy(std::vector<Eigen::Vector3d> points, std::uint64_t revision, double stamp_s) { occupied_points_ = std::move(points); map_revision_ = revision; map_stamp_s_ = stamp_s; }
 void HubRefineManager::setBladeHints(std::vector<Eigen::Vector3d> points, std::vector<int> labels) { blade_hint_points_ = std::move(points); blade_hint_labels_ = std::move(labels); }
 void HubRefineManager::setCoarseNormal(const Eigen::Vector3d& normal) { const FermatPhase phase = fsm_.snapshot().phase; if ((phase == FermatPhase::WAIT_CLIMB_STOP || phase == FermatPhase::WAIT_COARSE_GEOMETRY) && normal.array().isFinite().all() && normal.norm() > 1.0e-9) { rotor_normal_ = normal.normalized(); have_rotor_normal_ = true; } }
