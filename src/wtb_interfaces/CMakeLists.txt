@@ -15,6 +15,7 @@ add_message_files(
   InspectionPath.msg
   InspectionPathArray.msg
   MissionStatus.msg
+  SafetyStatus.msg
 )
 
 generate_messages(
