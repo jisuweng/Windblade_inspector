@@ -1,0 +1,71 @@
+inspection_mission_fsm_node:
+  rate: 20.0
+  stale_timeout: 1.0
+  reference_epoch_grace: 0.5
+  stage_completion_max_age: 2.0
+  status_dashboard: true
+  startup_requires_odom: true
+  inspection_blade_count: 3
+  fsm_state_topic: /wtb/climb/fsm_state
+  fsm_epoch_topic: /wtb/climb/fsm_epoch
+  mission_status_topic: /wtb/mission/status
+  reference_epoch_topic: /wtb/control/reference_epoch
+  mission_state_topic: /wtb/mission/state
+  hub_state_topic: /wtb/mission/hub_state
+  blade_state_topic: /wtb/mission/blade_state
+  blade_segment_topic: /wtb/mission/blade_segment
+  fault_reason_topic: /wtb/mission/fault_reason
+
+controller_node:
+  rate: 30.0
+  stale_timeout: 1.0
+  authority_hold_time: 0.20
+  status_period: 0.20
+  status_dashboard: true
+  map_to_output_yaw_deg: 0.0
+
+  command_topic: /xtdrone/iris_0/cmd_vel_enu
+  odom_topic: /wtb/odom
+  local_pose_topic: /iris_0/mavros/local_position/pose
+  mavros_state_topic: /iris_0/mavros/state
+  mission_status_topic: /wtb/mission/status
+  reference_epoch_topic: /wtb/control/reference_epoch
+
+  max_horizontal_speed: 0.8
+  max_vertical_speed: 1.0
+  max_linear_speed: 1.2
+  max_linear_acceleration: 1.5
+  yaw_kp: 1.2
+  max_yaw_rate: 0.6
+  max_yaw_acceleration: 1.2
+
+  require_mavros: true
+  require_offboard: true
+  require_armed: true
+  # Automatic takeoff/offboard handover is owned by multirotor_communication;
+  # requesting OFFBOARD here races the one-button PRESTREAM_TAKEOFF flow.
+  auto_offboard: false
+  auto_arm: false
+  prestream_duration: 1.0
+
+  front_plane_enabled: true
+  surface_distance: 15.0
+  distance_deadband: 0.25
+  min_surface_distance: 5.0
+  tower_kp: 0.35
+  tower_ki: 0.0
+  tower_kd: 0.08
+  ascend_speed: 1.0
+
+  hub_position_kp: 0.30
+  hub_position_deadband: 0.20
+  hub_arrival_yaw_tolerance_deg: 5.0
+  hub_arrival_hold_time: 0.50
+  target_confirmations: 3
+
+  blade_position_kp: 0.60
+  blade_arrival_radius: 0.30
+  # Rolling C++ paths can briefly wait for the next cloud extension after the
+  # last released point; keep the active reference alive across that update.
+  blade_points_timeout: 3.0
+  blade_max_target_distance: 25.0

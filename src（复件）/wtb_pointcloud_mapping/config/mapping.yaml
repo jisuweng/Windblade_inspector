@@ -1,0 +1,59 @@
+input:
+  # Only point-cloud subscription used by wtb_mapping_node.
+  # This topic is published by livox_to_pointcloud2 after FOV/range cropping.
+  #cloud_topic: "/livox/lidar_filtered"
+  cloud_topic: "/livox/lidar"
+  odom_topic: &local_odom "/wtb/odom"
+  use_tf: false
+  world_frame: "map"
+  body_frame: "iris_0/base_link"
+  lidar_frame: "livox_link"
+
+initial_pose_frame:
+  input_odom_topic: "/iris_0/mavros/vision_odom/odom"
+  output_odom_topic: *local_odom
+  source_frame: "world"
+  local_frame: "map"
+  body_frame: "iris_0/base_link"
+
+sync:
+  max_time_diff: 0.05
+  strict_time_sync: false
+
+extrinsic:
+  # T_body_lidar: transform point from lidar frame to body frame
+  # Points are transformed from lidar coordinates into body coordinates.
+  # Matches livox_laser_simulation/models/iris_mid360/iris_mid360.sdf:
+  # <pose>0.07 0 0.072 0 0.3925 0</pose>
+  lidar_to_body_xyz: [0.07, 0.0, 0.072]
+  lidar_to_body_rpy: [0.0, 0.3925, 0.0]
+
+occupancy_grid:
+  # Occupancy is updated only from automatic_tower_profile_filter output.
+  # Raw /wtb/current_cloud_world is never inserted into this grid.
+  filtered_cloud_topic: "/wtb/cloud_without_tower"
+  enable: true
+  resolution: 0.20
+  log_odds_hit: 0.85
+  log_odds_miss: -0.40
+  log_odds_min: -2.0
+  log_odds_max: 3.5
+  occupied_threshold: 1.0
+  free_threshold: -1.0
+  max_ray_length: 80.0
+  publish_rate: 2.0
+  # Erases old log-odds voxels outside the same local window; this is real
+  # storage reclamation, not merely an RViz publication filter.
+  window_radius_xy: 35.0
+  window_below: 18.0
+  window_above: 35.0
+
+path:
+  enable: true
+  topic: "/wtb/uav_path"
+  min_distance: 0.05
+  max_points: 0
+
+debug:
+  print_timing: true
+  publish_free_cloud: false

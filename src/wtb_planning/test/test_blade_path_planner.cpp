@@ -417,7 +417,8 @@ TEST(BladePathPlannerShortHorizon, HorizonAdvancesWithAuthoritativeActive) {
   EXPECT_EQ(planner.executedPointIndex("yellow"), 12);
 }
 
-TEST(BladePathPlannerR5A4, RollingCommitFrontierPreservesActiveThroughLookahead) {
+TEST(BladePathPlannerR5A4,
+     RollingCommitFrontierPreservesReleasedSnapshotOnRealignment) {
   wtb_planning::BladePathPlanner planner(r5a4PlannerConfig());
   const auto initial_geometry = geometry(true, 12.0);
   const auto initial = request(&planner, initial_geometry, cloud(12.0), "yellow");
@@ -429,11 +430,10 @@ TEST(BladePathPlannerR5A4, RollingCommitFrontierPreservesActiveThroughLookahead)
   planner.acceptGeometryRealignment(realigned);
   const auto after = request(&planner, realigned, cloud(12.0, 0.5), "yellow");
   ASSERT_TRUE(after.valid) << after.reason;
-  for (std::size_t index = 11U; index <= 13U; ++index) {
+  ASSERT_GE(after.path.points.size(), initial.path.points.size());
+  for (std::size_t index = 11U; index < initial.path.points.size(); ++index) {
     expectPointEqual(after.path.points[index], initial.path.points[index]);
   }
-  EXPECT_GT((after.path.points[14].flight_point -
-             initial.path.points[14].flight_point).norm(), 0.4);
 }
 
 TEST(BladePathPlannerR5A4, ActiveAdvanceReusesCommittedPointsAndExtendsOnlyNewFrontier) {
@@ -454,9 +454,7 @@ TEST(BladePathPlannerR5A4, ActiveAdvanceReusesCommittedPointsAndExtendsOnlyNewFr
   ASSERT_TRUE(second.valid) << second.reason;
   expectPointEqual(second.path.points[12], initial.path.points[12]);
   expectPointEqual(second.path.points[13], initial.path.points[13]);
-  expectPointEqual(second.path.points[14], first.path.points[14]);
-  EXPECT_GT((second.path.points[14].flight_point -
-             initial.path.points[14].flight_point).norm(), 0.4);
+  expectPointEqual(second.path.points[14], initial.path.points[14]);
 }
 
 TEST(BladePathPlannerR5A4, RepeatedRealignmentAndCallbackOrderKeepCommittedIdentity) {
@@ -508,8 +506,7 @@ TEST(BladePathPlannerR5A4, ExecutedAdvancePrunesOnlyCommittedHistory) {
   expectPointEqual(second.path.points[12], initial.path.points[12]);
   expectPointEqual(second.path.points[13], initial.path.points[13]);
   expectPointEqual(second.path.points[14], first.path.points[14]);
-  EXPECT_GT((second.path.points[15].flight_point -
-             first.path.points[15].flight_point).norm(), 0.4);
+  expectPointEqual(second.path.points[15], first.path.points[15]);
 }
 
 TEST(BladePathPlannerR5A4, ResetClearsCommitFrontierWithoutChangingExecutedSemantics) {
@@ -678,6 +675,78 @@ TEST(BladePathPlannerShortHorizon,
   EXPECT_NE(output.state, wtb_planning::ExecutionState::FAULT);
   ASSERT_TRUE(output.has_active_feedback);
   EXPECT_EQ(output.active_feedback.logical.point_index, 13);
+}
+
+TEST(BladePathPlannerR5A4,
+     ActiveFrontierPreservesReleasedSnapshotBeforeNextActiveCallback) {
+  wtb_planning::BladePathPlanner planner(r5a4PlannerConfig());
+  const auto initial_geometry = geometry(true, 20.0);
+  const auto initial = request(&planner, initial_geometry, cloud(20.0), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GE(initial.path.points.size(), 14U);
+
+  planner.updateExecutedPoint(initial.path.points[9]);
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 10));
+  const auto released = request(&planner, initial_geometry, cloud(20.0), "yellow");
+  ASSERT_TRUE(released.valid) << released.reason;
+  ASSERT_GT(released.path.points.size(), initial.path.points.size());
+  const auto first_geometry = realignedGeometry(initial_geometry, 2.5);
+  planner.acceptGeometryRealignment(first_geometry);
+  const auto first = request(&planner, first_geometry, cloud(20.0, 2.5), "yellow");
+  ASSERT_TRUE(first.valid) << first.reason;
+
+  // The executor can still hold the entire previously published rolling
+  // snapshot while the planner receives the geometry update.
+  ASSERT_GE(first.path.points.size(), released.path.points.size());
+  for (std::size_t index = 10U; index < released.path.points.size(); ++index) {
+    expectPointEqual(first.path.points[index], released.path.points[index]);
+  }
+
+  wtb_planning::BladeExecutorConfig executor_config;
+  executor_config.continuous_pass_through = false;
+  executor_config.check_velocity = false;
+  executor_config.check_yaw = false;
+  executor_config.point_hold_time = 0.0;
+  executor_config.inspection_command_lookahead = 0.0;
+  wtb_planning::BladeExecutor executor(executor_config);
+  ASSERT_EQ(executor.updateAuthority(yellowAuthority()),
+            wtb_planning::AuthorityUpdateResult::ACCEPTED_RESET);
+  ASSERT_TRUE(executor.setPath(executorSnapshot(initial.path, 1.0)).accepted);
+  for (std::size_t index = 0U; index <= 9U; ++index) {
+    wtb_planning::VehicleStateSnapshot vehicle;
+    vehicle.frame = "map";
+    vehicle.position = initial.path.points[index].flight_point;
+    vehicle.velocity = Eigen::Vector3d::Zero();
+    vehicle.yaw = 0.0;
+    vehicle.stamp = 2.0 + static_cast<double>(index);
+    vehicle.valid = true;
+    executor.updateVehicle(vehicle);
+    ASSERT_TRUE(executor.step(vehicle.stamp).has_executed_feedback) << index;
+  }
+  ASSERT_TRUE(executor.setPath(executorSnapshot(released.path, 20.0)).accepted);
+  ASSERT_TRUE(executor.setPath(executorSnapshot(first.path, 21.0)).accepted);
+  wtb_planning::VehicleStateSnapshot active_vehicle;
+  active_vehicle.frame = "map";
+  active_vehicle.position = first.path.points[10].flight_point;
+  active_vehicle.velocity = Eigen::Vector3d::Zero();
+  active_vehicle.yaw = 0.0;
+  active_vehicle.stamp = 20.0;
+  active_vehicle.valid = true;
+  executor.updateVehicle(active_vehicle);
+  ASSERT_TRUE(executor.step(active_vehicle.stamp).has_executed_feedback);
+  for (std::size_t index = 11U; index + 1U < released.path.points.size(); ++index) {
+    wtb_planning::VehicleStateSnapshot next_vehicle;
+    next_vehicle.frame = "map";
+    next_vehicle.position = first.path.points[index].flight_point;
+    next_vehicle.velocity = Eigen::Vector3d::Zero();
+    next_vehicle.yaw = 0.0;
+    next_vehicle.stamp = 33.0 + static_cast<double>(index);
+    next_vehicle.valid = true;
+    executor.updateVehicle(next_vehicle);
+    const auto output = executor.step(next_vehicle.stamp);
+    EXPECT_TRUE(output.has_executed_feedback) << index;
+    EXPECT_NE(output.state, wtb_planning::ExecutionState::FAULT) << index;
+  }
 }
 
 TEST(BladePathPlannerCharacterization, ExecutedFeedbackRestoresCachedPointAfterRace) {

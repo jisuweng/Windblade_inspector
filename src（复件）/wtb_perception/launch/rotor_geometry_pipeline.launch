@@ -1,0 +1,36 @@
+<launch>
+  <arg name="use_front_geometry" default="true"/>
+  <arg name="use_fermat_refinement" default="true"/>
+  <arg name="use_rest_angle" default="true"/>
+  <arg name="frame_id" default="map"/>
+  <arg name="occupancy_topic" default="/wtb/occupied_cloud"/>
+  <arg name="odometry_topic" default="/wtb/odom"/>
+  <arg name="target_distance" default="15.0"/>
+
+  <node if="$(arg use_front_geometry)"
+        pkg="wtb_perception"
+        type="front_geometry_node"
+        name="front_geometry_climb_stop"
+        output="screen">
+    <param name="frame_id" value="$(arg frame_id)"/>
+    <param name="odometry_topic" value="$(arg odometry_topic)"/>
+  </node>
+
+  <node if="$(arg use_fermat_refinement)"
+        pkg="wtb_perception"
+        type="fermat_hub_refinement_node"
+        name="fermat_hub_refinement"
+        output="screen">
+    <param name="target_distance" value="$(arg target_distance)"/>
+    <param name="fermat/frame_id" value="$(arg frame_id)"/>
+    <param name="fermat/occupancy_topic" value="$(arg occupancy_topic)"/>
+    <param name="fermat/odometry_topic" value="$(arg odometry_topic)"/>
+    <rosparam param="fermat/dbscan_eps_voxels">[1.75, 2.5, 3.5]</rosparam>
+  </node>
+
+  <node if="$(arg use_rest_angle)"
+        pkg="wtb_perception"
+        type="blade_rest_angle_node"
+        name="blade_rest_angle_estimator"
+        output="screen"/>
+</launch>
