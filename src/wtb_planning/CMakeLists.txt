@@ -60,6 +60,11 @@ if(CATKIN_ENABLE_TESTING)
     target_link_libraries(test_blade_executor
       wtb_planning_core ${catkin_LIBRARIES})
   endif()
+  catkin_add_gtest(test_blade_executor_ros test/test_blade_executor_ros.cpp)
+  if(TARGET test_blade_executor_ros)
+    target_link_libraries(test_blade_executor_ros
+      wtb_planning_core ${catkin_LIBRARIES})
+  endif()
 endif()
 
 install(TARGETS wtb_planning_core blade_path_planner_node blade_executor_node

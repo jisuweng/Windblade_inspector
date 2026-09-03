@@ -83,6 +83,7 @@ class BladePathPlanner {
   void updateExecutedPoint(const InspectionPathPoint& point);
   bool updateActivePoint(const std::string& path_id,
                          std::int32_t point_index);
+  bool releasePathSnapshot(const InspectionPath& path);
   void clearActivePoint();
   void acceptGeometryRealignment(
       const wtb_perception::BladeGeometry& geometry);
@@ -145,6 +146,7 @@ class BladePathPlanner {
                                  std::string* reason);
   void lockExecutedPrefix(InspectionPath* path) const;
   bool restoreExecutionCommitFrontier(InspectionPath* path) const;
+  bool restoreExecutionLifetimePoints(InspectionPath* path) const;
   bool extendExecutionCommitFrontier(const InspectionPath& source,
                                      bool preserve_released_snapshot = false);
   void advanceExecutionCommitFrontier(const std::string& path_id,
@@ -165,6 +167,8 @@ class BladePathPlanner {
       executed_points_;
   std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
       execution_commit_frontier_;
+  std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
+      execution_lifetime_points_;
   ActivePointIdentity active_point_;
   std::map<std::string, bool> rolling_started_;
   bool has_last_axes_ = false;

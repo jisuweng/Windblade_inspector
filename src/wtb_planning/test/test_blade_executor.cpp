@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -53,12 +54,18 @@ wp::ExecutionPathPoint point(int index, double x,
 wp::InspectionPathSnapshot path(
     const std::vector<wp::ExecutionPathPoint>& points,
     bool finalized = false, const std::string& path_id = "yellow",
-    const std::string& face = "yellow", double stamp = 20.0) {
+    const std::string& face = "yellow", double stamp = 20.0,
+    std::uint64_t snapshot_seq = 0U) {
   wp::InspectionPathSnapshot value;
   value.frame = "map";
   value.path_id = path_id;
   value.face_id = face;
   value.finalized = finalized;
+  value.authority_epoch = 1U;
+  value.blade_id = 2;
+  value.path_version = snapshot_seq == 0U
+      ? static_cast<std::uint64_t>(std::llround(stamp)) : snapshot_seq;
+  value.snapshot_seq = value.path_version;
   value.stamp = stamp;
   value.points = points;
   return value;
@@ -276,6 +283,76 @@ TEST(BladeExecutor, WrongOrLatePathCannotReplaceAuthorityPath) {
       path({point(0, 1.0)}, false, "yellow", "yellow", 19.0));
   EXPECT_FALSE(stale.accepted);
   EXPECT_EQ(executor.state(), wp::ExecutionState::ACTIVE);
+}
+
+TEST(BladeExecutor, SnapshotSequenceOrdersIndependentlyOfBBoxTimestamp) {
+  wp::BladeExecutor executor(config());
+  authorizeAndLoad(&executor, path({point(0, 1.0)}, false,
+                                  "yellow", "yellow", 100.0, 10U));
+
+  const wp::PathUpdateResult newer_sequence = executor.setPath(path(
+      {point(0, 1.0), point(1, 2.0)}, false,
+      "yellow", "yellow", 1.0, 11U));
+  EXPECT_TRUE(newer_sequence.accepted) << newer_sequence.reason;
+
+  const wp::PathUpdateResult older_sequence = executor.setPath(path(
+      {point(0, 1.0), point(1, 2.0)}, false,
+      "yellow", "yellow", 1000.0, 9U));
+  EXPECT_FALSE(older_sequence.accepted);
+  EXPECT_EQ(older_sequence.reason, "path snapshot sequence is stale");
+}
+
+TEST(BladeExecutor, SnapshotAuthorityAndSameSequencePayloadAreValidated) {
+  wp::BladeExecutor executor(config());
+  const wp::InspectionPathSnapshot accepted = path(
+      {point(0, 1.0)}, false, "yellow", "yellow", 20.0, 10U);
+  authorizeAndLoad(&executor, accepted);
+
+  wp::InspectionPathSnapshot previous_blade = accepted;
+  previous_blade.snapshot_seq = 11U;
+  previous_blade.path_version = 11U;
+  previous_blade.blade_id = 1;
+  const wp::PathUpdateResult wrong_blade = executor.setPath(previous_blade);
+  EXPECT_FALSE(wrong_blade.accepted);
+  EXPECT_EQ(wrong_blade.reason,
+            "path snapshot authority does not match execution authority");
+
+  wp::InspectionPathSnapshot previous_epoch = accepted;
+  previous_epoch.snapshot_seq = 11U;
+  previous_epoch.path_version = 11U;
+  previous_epoch.authority_epoch = 0U;
+  EXPECT_FALSE(executor.setPath(previous_epoch).accepted);
+
+  wp::InspectionPathSnapshot changed_payload = accepted;
+  changed_payload.points[0].flight_point.x() += 0.1;
+  const wp::PathUpdateResult same_sequence = executor.setPath(changed_payload);
+  EXPECT_FALSE(same_sequence.accepted);
+  EXPECT_EQ(same_sequence.reason, "path snapshot sequence payload changed");
+}
+
+TEST(BladeExecutor, RealignedUnreleasedSuffixUsesBoundedSpliceNotFault) {
+  wp::BladeExecutorConfig cfg = config();
+  cfg.max_target_jump = 2.0;
+  cfg.bridge_step = 1.0;
+  wp::BladeExecutor executor(cfg);
+  authorizeAndLoad(&executor, path({point(0, 1.0)}, false,
+                                  "yellow", "yellow", 20.0, 10U));
+
+  wp::InspectionPathSnapshot realigned = path(
+      {point(0, 1.0), point(1, 5.0)}, false,
+      "yellow", "yellow", 10.0, 11U);
+  realigned.geometry_realigned = true;
+  ASSERT_TRUE(executor.setPath(realigned).accepted);
+  executor.updateVehicle(vehicle(1.0));
+
+  const wp::ExecutionOutput output = executor.step(0.0);
+  EXPECT_TRUE(output.has_executed_feedback);
+  EXPECT_FALSE(output.has_fault);
+  EXPECT_EQ(output.state, wp::ExecutionState::ACTIVE);
+  ASSERT_TRUE(output.has_active_target);
+  EXPECT_TRUE(output.active_target.is_bridge);
+  EXPECT_LE((output.active_target.command_flight_point -
+             Eigen::Vector3d(1.0, 0.0, 0.0)).norm(), cfg.max_target_jump);
 }
 
 TEST(BladeExecutor, ExecutedFeedbackForRealPointIsExactlyOnce) {

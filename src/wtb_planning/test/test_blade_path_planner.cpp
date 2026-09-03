@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <string>
 
 #include <wtb_planning/blade_executor.hpp>
@@ -110,6 +112,10 @@ wtb_planning::InspectionPathSnapshot executorSnapshot(
   snapshot.path_id = path.path_id;
   snapshot.face_id = path.face_id;
   snapshot.finalized = path.finalized;
+  snapshot.authority_epoch = 1U;
+  snapshot.blade_id = 2;
+  snapshot.path_version = static_cast<std::uint64_t>(std::llround(stamp));
+  snapshot.snapshot_seq = snapshot.path_version;
   snapshot.stamp = stamp;
   for (const auto& source : path.points) {
     wtb_planning::ExecutionPathPoint point;
@@ -746,6 +752,36 @@ TEST(BladePathPlannerR5A4,
     const auto output = executor.step(next_vehicle.stamp);
     EXPECT_TRUE(output.has_executed_feedback) << index;
     EXPECT_NE(output.state, wtb_planning::ExecutionState::FAULT) << index;
+  }
+}
+
+TEST(BladePathPlannerR7,
+     YellowRealignmentAtTwelvePointZeroFiveDegreesPreservesCommittedFrontier) {
+  wtb_planning::BladePathPlanner planner(densePlannerConfig());
+  const auto initial_geometry = geometry(true, 20.0);
+  const auto initial = request(&planner, initial_geometry, cloud(20.0), "yellow");
+  ASSERT_TRUE(initial.valid) << initial.reason;
+  ASSERT_GT(initial.path.points.size(), 27U);
+
+  for (std::size_t index = 0U; index <= 24U; ++index) {
+    planner.updateExecutedPoint(initial.path.points[index]);
+  }
+  ASSERT_TRUE(planner.updateActivePoint("yellow", 25));
+  const auto released = request(&planner, initial_geometry, cloud(20.0), "yellow");
+  ASSERT_TRUE(released.valid) << released.reason;
+
+  auto realigned = initial_geometry;
+  const double angle = 12.05 * 3.14159265358979323846 / 180.0;
+  realigned.u_span = Eigen::Vector3d(std::cos(angle), 0.0, std::sin(angle));
+  realigned.u_chord = Eigen::Vector3d::UnitY();
+  realigned.u_normal = realigned.u_span.cross(realigned.u_chord).normalized();
+  planner.acceptGeometryRealignment(realigned);
+  const auto updated = request(&planner, realigned, cloud(20.0), "yellow");
+  ASSERT_TRUE(updated.valid) << updated.reason;
+  ASSERT_GE(updated.path.points.size(), released.path.points.size());
+
+  for (std::size_t index = 0U; index < released.path.points.size(); ++index) {
+    expectPointEqual(updated.path.points[index], released.path.points[index]);
   }
 }
 

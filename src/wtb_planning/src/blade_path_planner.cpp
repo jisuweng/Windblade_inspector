@@ -79,6 +79,31 @@ bool knownPath(const std::string& path_id) {
   return std::find(paths.begin(), paths.end(), path_id) != paths.end();
 }
 
+bool sameExecutionPoint(const InspectionPathPoint& first,
+                        const InspectionPathPoint& second) {
+  return first.path_id == second.path_id &&
+         first.point_index == second.point_index &&
+         std::abs(first.progress_s - second.progress_s) <= kEpsilon &&
+         (first.flight_point - second.flight_point).norm() <= kEpsilon &&
+         (first.observation_point - second.observation_point).norm() <=
+             kEpsilon;
+}
+
+void restorePoint(InspectionPath* path,
+                  const InspectionPathPoint& protected_point) {
+  const auto candidate = std::lower_bound(
+      path->points.begin(), path->points.end(), protected_point.point_index,
+      [](const InspectionPathPoint& point, std::int32_t point_index) {
+        return point.point_index < point_index;
+      });
+  if (candidate != path->points.end() &&
+      candidate->point_index == protected_point.point_index) {
+    *candidate = protected_point;
+  } else {
+    path->points.insert(candidate, protected_point);
+  }
+}
+
 }  // namespace
 
 struct BladePathPlanner::LocalGeometry {
@@ -109,6 +134,7 @@ void BladePathPlanner::reset() {
   executed_indices_.clear();
   executed_points_.clear();
   execution_commit_frontier_.clear();
+  execution_lifetime_points_.clear();
   clearActivePoint();
   rolling_started_.clear();
   has_last_axes_ = false;
@@ -147,6 +173,28 @@ bool BladePathPlanner::updateActivePoint(const std::string& path_id,
   return true;
 }
 
+bool BladePathPlanner::releasePathSnapshot(const InspectionPath& path) {
+  if (!knownPath(path.path_id) || path.path_id.empty()) return false;
+  auto& lifetime = execution_lifetime_points_[path.path_id];
+  for (const InspectionPathPoint& point : path.points) {
+    const auto existing = lifetime.find(point.point_index);
+    if (existing != lifetime.end()) {
+      if (!sameExecutionPoint(existing->second, point)) return false;
+      continue;
+    }
+    const auto executed = executed_points_.find(path.path_id);
+    if (executed != executed_points_.end() &&
+        executed->second.count(point.point_index) != 0U) {
+      if (!sameExecutionPoint(executed->second.at(point.point_index), point)) {
+        return false;
+      }
+      continue;
+    }
+    lifetime.emplace(point.point_index, point);
+  }
+  return true;
+}
+
 void BladePathPlanner::clearActivePoint() {
   active_point_ = ActivePointIdentity();
   execution_commit_frontier_.clear();
@@ -158,6 +206,15 @@ void BladePathPlanner::updateExecutedPoint(const std::string& path_id,
   const auto found = executed_indices_.find(path_id);
   const std::int32_t previous = found == executed_indices_.end() ? -1 : found->second;
   const std::int32_t executed = std::max(previous, point_index);
+  const auto lifetime = execution_lifetime_points_.find(path_id);
+  if (lifetime != execution_lifetime_points_.end()) {
+    const auto released = lifetime->second.find(point_index);
+    if (released != lifetime->second.end()) {
+      executed_points_[path_id][point_index] = released->second;
+      lifetime->second.erase(released);
+    }
+    if (lifetime->second.empty()) execution_lifetime_points_.erase(lifetime);
+  }
   executed_indices_[path_id] = executed;
   pruneExecutionCommitFrontier(path_id, executed);
   if (path_id == "yellow" && tip_probe_index_ >= 0 && point_index >= tip_probe_index_) {
@@ -172,8 +229,10 @@ void BladePathPlanner::updateExecutedPoint(const InspectionPathPoint& point) {
       !std::isfinite(point.progress_s)) {
     return;
   }
+  const bool released = execution_lifetime_points_.count(point.path_id) != 0U &&
+      execution_lifetime_points_.at(point.path_id).count(point.point_index) != 0U;
   updateExecutedPoint(point.path_id, point.point_index);
-  executed_points_[point.path_id][point.point_index] = point;
+  if (!released) executed_points_[point.path_id][point.point_index] = point;
   advanceExecutionCommitFrontier(point.path_id, point.point_index);
 }
 
