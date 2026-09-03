@@ -22,7 +22,7 @@
 #include <std_msgs/Header.h>
 
 #include "wtb_perception/blade_rest_angle_estimator.hpp"
-#include "wtb_perception/fermat_hub_refinement.hpp"
+#include "wtb_perception/fermat_refiner.hpp"
 
 namespace wp = wtb_perception;
 namespace {
@@ -164,7 +164,7 @@ Evaluation evaluate(const std::string& path) {
 
   wp::FermatRefinementConfig config;
   config.resolution_m = 0.20;
-  wp::FermatHubRefinement refinement(config);
+  wp::FermatRefiner refinement(config);
   bool stop = false;
   bool coarse_ready = false;
   bool have_coarse_normal = false;

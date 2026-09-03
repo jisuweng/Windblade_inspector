@@ -1,4 +1,5 @@
-#include "wtb_perception/fermat_hub_refinement.hpp"
+#include "wtb_perception/fermat_refiner.hpp"
+#include "wtb_perception/hub_refine_fsm.hpp"
 
 #include <algorithm>
 #include <array>
@@ -322,7 +323,7 @@ ClusterSolution solveLayer(const std::vector<Eigen::Vector3d>& hits,
       continue;
     }
     Eigen::Vector2d fermat;
-    if (!FermatHubRefinement::strictFermatPoint(sorted_centers, &fermat)) {
+    if (!FermatRefiner::strictFermatPoint(sorted_centers, &fermat)) {
       continue;
     }
     const double axial_correction = median(
@@ -380,7 +381,7 @@ ClusterSolution solveLayer(const std::vector<Eigen::Vector3d>& hits,
 
 }  // namespace
 
-FermatHubRefinement::FermatHubRefinement(
+FermatRefiner::FermatRefiner(
     const FermatRefinementConfig& config)
     : config_(config) {
   config_.resolution_m = std::max(0.01, config_.resolution_m);
@@ -415,16 +416,16 @@ FermatHubRefinement::FermatHubRefinement(
   std::sort(config_.dbscan_eps_m.begin(), config_.dbscan_eps_m.end());
 }
 
-void FermatHubRefinement::reset() {
+void FermatRefiner::reset() {
   locked_ring_radius_m_ = std::numeric_limits<double>::quiet_NaN();
   locked_radius_failures_ = 0;
 }
 
-const FermatRefinementConfig& FermatHubRefinement::config() const {
+const FermatRefinementConfig& FermatRefiner::config() const {
   return config_;
 }
 
-bool FermatHubRefinement::strictFermatPoint(
+bool FermatRefiner::strictFermatPoint(
     const std::array<Eigen::Vector2d, 3>& triangle,
     Eigen::Vector2d* result, std::string* reason) {
   bool valid = false;
@@ -456,7 +457,7 @@ bool FermatHubRefinement::strictFermatPoint(
   return result->array().isFinite().all();
 }
 
-FermatRefinementResult FermatHubRefinement::refine(
+FermatRefinementResult FermatRefiner::refine(
     const FermatRefinementInput& input) {
   FermatRefinementResult result;
   result.map_revision = input.map_revision;
@@ -683,7 +684,7 @@ FermatRefinementResult FermatHubRefinement::refine(
   return result;
 }
 
-FermatConvergenceMetrics FermatHubRefinement::alignAndCheck(
+FermatConvergenceMetrics FermatRefiner::alignAndCheck(
     FermatRefinementResult* current,
     const FermatRefinementResult& previous) const {
   FermatConvergenceMetrics metrics;
@@ -747,7 +748,7 @@ std::string toString(FermatPhase phase) {
   return "UNKNOWN";
 }
 
-FermatRefinementFsm::FermatRefinementFsm(const FermatFsmConfig& config)
+HubRefineFsm::HubRefineFsm(const FermatFsmConfig& config)
     : config_(config) {
   config_.max_outer_iterations = std::max(2, config_.max_outer_iterations);
   config_.max_search_failures = std::max(1, config_.max_search_failures);
@@ -757,7 +758,7 @@ FermatRefinementFsm::FermatRefinementFsm(const FermatFsmConfig& config)
   reset(0.0);
 }
 
-void FermatRefinementFsm::reset(double now_s) {
+void HubRefineFsm::reset(double now_s) {
   snapshot_ = FermatFsmSnapshot();
   snapshot_.phase = config_.require_climb_stop
                         ? FermatPhase::WAIT_CLIMB_STOP
@@ -766,7 +767,7 @@ void FermatRefinementFsm::reset(double now_s) {
   snapshot_.session_started_s = now_s;
 }
 
-void FermatRefinementFsm::transit(FermatPhase next, double now_s,
+void HubRefineFsm::transit(FermatPhase next, double now_s,
                                   const std::string& reason,
                                   FermatFsmUpdate* update) {
   if (snapshot_.phase == next) return;
@@ -776,13 +777,13 @@ void FermatRefinementFsm::transit(FermatPhase next, double now_s,
   update->reason = reason;
 }
 
-void FermatRefinementFsm::fail(double now_s, const std::string& reason,
+void HubRefineFsm::fail(double now_s, const std::string& reason,
                                FermatFsmUpdate* update) {
   snapshot_.failure_detail = reason;
   transit(FermatPhase::FAILED_HOLD, now_s, reason, update);
 }
 
-FermatFsmUpdate FermatRefinementFsm::update(
+FermatFsmUpdate HubRefineFsm::update(
     const FermatFsmContext& context) {
   FermatFsmUpdate result;
   if (context.fatal_failure &&
@@ -891,7 +892,7 @@ FermatFsmUpdate FermatRefinementFsm::update(
   return result;
 }
 
-FermatFsmSnapshot FermatRefinementFsm::snapshot() const {
+FermatFsmSnapshot HubRefineFsm::snapshot() const {
   return snapshot_;
 }
 

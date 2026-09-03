@@ -4,7 +4,8 @@
 #include <gtest/gtest.h>
 
 #include "wtb_perception/blade_rest_angle_estimator.hpp"
-#include "wtb_perception/fermat_hub_refinement.hpp"
+#include "wtb_perception/fermat_refiner.hpp"
+#include "wtb_perception/hub_refine_fsm.hpp"
 
 namespace wp = wtb_perception;
 namespace {
@@ -46,7 +47,7 @@ TEST(BladeRestAngleEstimator, RejectsMissingTowerReferenceByDefault) {
   EXPECT_EQ(result.reason, "塔筒参考点不可用");
 }
 
-TEST(FermatHubRefinement, FindsStrictFermatPointOfEquilateralTriangle) {
+TEST(FermatRefiner, FindsStrictFermatPointOfEquilateralTriangle) {
   const double root_three = std::sqrt(3.0);
   const std::array<Eigen::Vector2d, 3> triangle{{
       Eigen::Vector2d(0.0, 1.0),
@@ -54,18 +55,18 @@ TEST(FermatHubRefinement, FindsStrictFermatPointOfEquilateralTriangle) {
       Eigen::Vector2d(0.5 * root_three, -0.5)}};
   Eigen::Vector2d fermat;
   std::string reason;
-  ASSERT_TRUE(wp::FermatHubRefinement::strictFermatPoint(
+  ASSERT_TRUE(wp::FermatRefiner::strictFermatPoint(
       triangle, &fermat, &reason)) << reason;
   EXPECT_NEAR(fermat.x(), 0.0, 1.0e-12);
   EXPECT_NEAR(fermat.y(), 0.0, 1.0e-12);
 }
 
-TEST(FermatHubRefinement, AlignsPermutedStableDirections) {
+TEST(FermatRefiner, AlignsPermutedStableDirections) {
   wp::FermatRefinementConfig config;
   config.convergence_angle_deg = 0.2;
   config.hub_convergence_voxels = 2.0;
   config.normal_convergence_deg = 0.2;
-  wp::FermatHubRefinement refinement(config);
+  wp::FermatRefiner refinement(config);
   wp::FermatRefinementResult previous;
   previous.success = true;
   previous.fermat_hub = Eigen::Vector3d(1.0, 2.0, 3.0);
@@ -87,11 +88,11 @@ TEST(FermatHubRefinement, AlignsPermutedStableDirections) {
   }
 }
 
-TEST(FermatHubRefinement, EnforcesRequiredColoredFrontReference) {
+TEST(FermatRefiner, EnforcesRequiredColoredFrontReference) {
   wp::FermatRefinementConfig config;
   config.validate_front_directions = true;
   config.require_front_direction_reference = true;
-  wp::FermatHubRefinement refinement(config);
+  wp::FermatRefiner refinement(config);
   wp::FermatRefinementInput input;
   input.coarse_normal = Eigen::Vector3d::UnitX();
   input.plane_reference = Eigen::Vector3d::Zero();
@@ -102,10 +103,10 @@ TEST(FermatHubRefinement, EnforcesRequiredColoredFrontReference) {
             "three colored front-stage blade directions are unavailable");
 }
 
-TEST(FermatRefinementFsm, RequiresFreshMapAfterCoarseGeometry) {
+TEST(HubRefineFsm, RequiresFreshMapAfterCoarseGeometry) {
   wp::FermatFsmConfig config;
   config.require_climb_stop = false;
-  wp::FermatRefinementFsm fsm(config);
+  wp::HubRefineFsm fsm(config);
   wp::FermatFsmContext context;
   context.now_s = 1.0;
   context.coarse_inputs_ready = true;
