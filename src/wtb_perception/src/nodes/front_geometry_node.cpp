@@ -327,7 +327,7 @@ class FrontGeometryNode {
     }
     const ros::Time stamp(observation.stamp_s);
     float red = 0.55F, green = 0.55F, blue = 0.55F;
-    if (triggered_) { red = 1.0F; green = 0.12F; blue = 0.08F; }
+    if (detector_.status().latched) { red = 1.0F; green = 0.12F; blue = 0.08F; }
     else if (detector_.status().geometry_confirmed) {
       red = 0.10F; green = 1.0F; blue = 0.25F;
     } else if (observation.candidate) {
@@ -351,7 +351,7 @@ class FrontGeometryNode {
     text.scale.z = 0.55;
     text.color = sphere.color;
     std::ostringstream label;
-    label << (triggered_ ? "STOP TRIGGERED" :
+    label << (detector_.status().latched ? "STOP TRIGGERED" :
               detector_.status().geometry_confirmed ? "HUB LOCKED / APPROACH" :
               observation.candidate ? "FRONT GEOMETRY CANDIDATE" :
                                       "GEOMETRY REJECTED")
@@ -369,7 +369,8 @@ class FrontGeometryNode {
     std_msgs::String message;
     std::ostringstream value;
     value << "{\"state\":\"" << state << "\",\"method\":\"FrontGeometry\""
-          << ",\"triggered\":" << (triggered_ ? "true" : "false")
+          << ",\"triggered\":"
+          << (detector_.status().latched ? "true" : "false")
           << ",\"geometry_confirmed\":"
           << (detector_.status().geometry_confirmed ? "true" : "false")
           << ",\"confirmation\":\"" << detector_.status().reason << "\"";
@@ -387,7 +388,7 @@ class FrontGeometryNode {
   }
 
   void timerCallback(const ros::TimerEvent&) {
-    if (triggered_) return;
+    if (detector_.status().latched) return;
     std::deque<CloudFrame> clouds;
     std::deque<OdomFrame> odometry;
     std::string fsm_state;
@@ -443,7 +444,6 @@ class FrontGeometryNode {
       publishBool(stop_pub_, true);
       publishBool(stop_position_pub_, true);
       publishBool(confirmed_pub_, true);
-      triggered_ = true;
     }
     publishMarkers(observation, position);
     publishStatus(triggered ? "STOP_LATCHED" :
@@ -464,7 +464,6 @@ class FrontGeometryNode {
   std::deque<OdomFrame> odometry_;
   std::string fsm_state_;
   bool fsm_received_{false};
-  bool triggered_{false};
   double last_processed_stamp_{-std::numeric_limits<double>::infinity()};
   std::string frame_id_, cloud_topic_, odometry_topic_, fsm_topic_;
   std::string stop_topic_, stop_position_topic_, status_topic_;

@@ -46,7 +46,7 @@ TEST(FrontGeometryDetector, ProximityGateBlocksEarlyStop) {
   }
   EXPECT_TRUE(detector.status().geometry_confirmed);
   EXPECT_FALSE(detector.status().latched);
-  EXPECT_EQ(detector.status().reason, "approaching_locked_hub");
+  EXPECT_EQ(detector.status().reason, "approaching_locked_hub_by=1.100_m");
   EXPECT_TRUE(detector.update(observation(5.0, false), 79.1));
   EXPECT_TRUE(detector.status().latched);
 }
@@ -60,6 +60,37 @@ TEST(FrontGeometryDetector, DuplicateStampDoesNotAddVote) {
   EXPECT_FALSE(detector.status().latched);
   EXPECT_EQ(detector.historySize(), 4U);
   EXPECT_EQ(detector.status().reason, "duplicate_cloud_stamp");
+}
+
+TEST(FrontGeometryDetector, NeutralEmptyInputNeedsNoRosAdapter) {
+  wp::FrontGeometryDetector detector;
+  wp::FrontGeometryInput input;
+  input.stamp_s = 12.5;
+  const wp::FrontGeometryObservation result = detector.observe(input);
+  EXPECT_FALSE(result.candidate);
+  EXPECT_EQ(result.reason, "insufficient_points:0");
+  EXPECT_FALSE(result.hub.array().isFinite().all());
+}
+
+TEST(FrontGeometryDetector, ResetAndRepeatedInputAreOwnedByCore) {
+  wp::FrontGeometryDetector detector;
+  for (int index = 0; index < 3; ++index) {
+    EXPECT_FALSE(detector.update(observation(index), 79.5));
+  }
+  detector.reset("waiting_for_TOWER_CLIMB");
+  EXPECT_EQ(detector.historySize(), 0U);
+  EXPECT_FALSE(detector.status().geometry_confirmed);
+  EXPECT_EQ(detector.status().reason, "waiting_for_TOWER_CLIMB");
+
+  for (int index = 10; index < 15; ++index) {
+    EXPECT_FALSE(detector.update(observation(index), 78.9));
+  }
+  EXPECT_TRUE(detector.status().geometry_confirmed);
+  EXPECT_TRUE(detector.update(observation(15.0, false), 79.1));
+  EXPECT_TRUE(detector.status().latched);
+  EXPECT_TRUE(detector.update(observation(15.0, false), 0.0));
+  EXPECT_EQ(detector.status().reason,
+            "confirmed_front_geometry_and_proximity");
 }
 
 }  // namespace

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Online FrontGeometry stop trigger for manual tower-climb operation.
+"""REFERENCE_ONLY: Online FrontGeometry stop trigger for manual tower-climb operation.
 
 This node is deliberately a *detector*, not a flight controller.  It starts
 with the rest of the simulation nodes, waits for the climb state and live

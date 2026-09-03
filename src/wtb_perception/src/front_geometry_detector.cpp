@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <map>
 #include <numeric>
 #include <queue>
@@ -872,7 +873,11 @@ bool FrontGeometryDetector::update(
         status_.reason = "confirmed_front_geometry_and_proximity";
         return true;
       }
-      status_.reason = "approaching_locked_hub";
+      std::ostringstream reason;
+      reason << std::fixed << std::setprecision(3)
+             << "approaching_locked_hub_by="
+             << (status_.representative_hub.z() - vehicle_z) << "_m";
+      status_.reason = reason.str();
       return false;
     }
   }
@@ -905,11 +910,13 @@ bool FrontGeometryDetector::update(
     if (finiteVector(item.normal)) normals.push_back(item.normal);
   }
   if (positive_count < config_.vote_required) {
-    status_.reason = "insufficient_confirmation_votes";
+    status_.reason = "confirmation_votes=" + std::to_string(positive_count) +
+                     "/" + std::to_string(config_.vote_required);
     return false;
   }
   if (hubs.size() < config_.vote_required) {
-    status_.reason = "insufficient_confirmation_hubs";
+    status_.reason = "finite_hubs=" + std::to_string(hubs.size()) + "/" +
+                     std::to_string(config_.vote_required);
     return false;
   }
   const Eigen::Vector3d representative_hub = componentMedian(hubs);
@@ -920,7 +927,10 @@ bool FrontGeometryDetector::update(
   const double hub_z_mad = median(std::move(z_residuals));
   if (!std::isfinite(hub_z_mad) ||
       hub_z_mad > config_.hub_mad_limit_m) {
-    status_.reason = "hub_z_mad_exceeded";
+    std::ostringstream reason;
+    reason << std::fixed << std::setprecision(3) << "hub_z_mad=" << hub_z_mad
+           << ">" << config_.hub_mad_limit_m;
+    status_.reason = reason.str();
     return false;
   }
   if (!std::isfinite(vehicle_z)) {
@@ -928,7 +938,8 @@ bool FrontGeometryDetector::update(
     return false;
   }
   if (normals.size() < config_.vote_required) {
-    status_.reason = "insufficient_confirmation_normals";
+    status_.reason = "finite_normals=" + std::to_string(normals.size()) +
+                     "/" + std::to_string(config_.vote_required);
     return false;
   }
   Eigen::Vector3d representative_normal = componentMedian(normals);
@@ -948,7 +959,11 @@ bool FrontGeometryDetector::update(
     status_.reason = "confirmed_front_geometry_and_proximity";
     return true;
   }
-  status_.reason = "approaching_locked_hub";
+  std::ostringstream reason;
+  reason << std::fixed << std::setprecision(3)
+         << "approaching_locked_hub_by="
+         << (representative_hub.z() - vehicle_z) << "_m";
+  status_.reason = reason.str();
   return false;
 }
 
