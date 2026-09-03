@@ -241,7 +241,7 @@ void BladePathPlanner::acceptGeometryRealignment(
   if (active_point_.valid) {
     const auto cached = path_cache_.find(active_point_.path_id);
     if (cached != path_cache_.end()) {
-      extendExecutionCommitFrontier(cached->second, true);
+      extendExecutionCommitFrontier(cached->second);
     }
   }
   has_last_axes_ = false;
@@ -791,12 +791,7 @@ void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
   const auto executed = executed_points_.find(path->path_id);
   if (executed == executed_points_.end()) return;
   for (const auto& item : executed->second) {
-    const auto found = std::find_if(
-        path->points.begin(), path->points.end(),
-        [&item](const InspectionPathPoint& point) {
-          return point.point_index == item.first;
-        });
-    if (found != path->points.end()) *found = item.second;
+    restorePoint(path, item.second);
   }
 }
 
@@ -805,20 +800,23 @@ bool BladePathPlanner::restoreExecutionCommitFrontier(
   const auto frontier = execution_commit_frontier_.find(path->path_id);
   if (frontier == execution_commit_frontier_.end()) return true;
   for (const auto& item : frontier->second) {
-    const InspectionPathPoint& protected_point = item.second;
-    const auto candidate = std::find_if(
-        path->points.begin(), path->points.end(),
-        [&protected_point](const InspectionPathPoint& point) {
-          return point.point_index == protected_point.point_index;
-        });
-    if (candidate == path->points.end()) return false;
-    *candidate = protected_point;
+    restorePoint(path, item.second);
+  }
+  return true;
+}
+
+bool BladePathPlanner::restoreExecutionLifetimePoints(
+    InspectionPath* path) const {
+  const auto lifetime = execution_lifetime_points_.find(path->path_id);
+  if (lifetime == execution_lifetime_points_.end()) return true;
+  for (const auto& item : lifetime->second) {
+    restorePoint(path, item.second);
   }
   return true;
 }
 
 bool BladePathPlanner::extendExecutionCommitFrontier(
-    const InspectionPath& source, bool preserve_released_snapshot) {
+    const InspectionPath& source) {
   if (!active_point_.valid || active_point_.path_id != source.path_id ||
       source.face_id != source.path_id) {
     return true;
@@ -839,17 +837,6 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
   };
   commit(*active);
 
-  if (preserve_released_snapshot && !source.finalized) {
-    // Geometry can change while the executor still holds this published rolling
-    // snapshot. Preserve its released suffix; executed feedback prunes it as
-    // ownership advances and later output windows can then regenerate.
-    for (auto candidate = std::next(active); candidate != source.points.end();
-         ++candidate) {
-      commit(*candidate);
-    }
-    return true;
-  }
-
   double remaining = std::max(0.0, lookahead);
   Eigen::Vector3d previous_flight = active->flight_point;
   for (auto candidate = std::next(active); candidate != source.points.end();
@@ -858,10 +845,6 @@ bool BladePathPlanner::extendExecutionCommitFrontier(
     const double length = (candidate->flight_point - previous_flight).norm();
     commit(*candidate);
     if (length > kEpsilon && remaining <= length + kEpsilon) {
-      if (preserve_released_snapshot) {
-        const auto handoff = std::next(candidate);
-        if (handoff != source.points.end()) commit(*handoff);
-      }
       break;
     }
     remaining = std::max(0.0, remaining - length);
@@ -1000,6 +983,10 @@ PlanningResult BladePathPlanner::plan(
         result.reason = "committed point missing from regenerated path";
         return result;
       }
+      if (!restoreExecutionLifetimePoints(&path)) {
+        result.reason = "released point missing from regenerated path";
+        return result;
+      }
       path_cache_[request.path_id] = path;
       result.valid = true;
       result.reason = "ok";
@@ -1062,6 +1049,10 @@ PlanningResult BladePathPlanner::plan(
     result.reason = "committed point missing from regenerated path";
     return result;
   }
+  if (!restoreExecutionLifetimePoints(&path)) {
+    result.reason = "released point missing from regenerated path";
+    return result;
+  }
   const std::size_t released_before_probe = path.points.size();
   appendTipProbe(&path, total_count, local_cloud, geometry, request);
   if (request.path_id == "yellow" && tip_probe_completed_ && has_tip_probe_base_ &&
@@ -1070,6 +1061,17 @@ PlanningResult BladePathPlanner::plan(
   } else {
     path.finalized = released_before_probe >= total_count &&
                      (request.path_id != "yellow" || geometry.stable);
+  }
+  // This is the final path-content transformation before serialization. The
+  // fresh candidate above remains mutable only until it has been published.
+  lockExecutedPrefix(&path);
+  if (!restoreExecutionCommitFrontier(&path)) {
+    result.reason = "committed point missing from final path";
+    return result;
+  }
+  if (!restoreExecutionLifetimePoints(&path)) {
+    result.reason = "released point missing from final path";
+    return result;
   }
   path_cache_[request.path_id] = path;
   result.valid = true;

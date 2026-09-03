@@ -602,6 +602,11 @@ class BladePathPlannerNode {
       ROS_WARN_THROTTLE(2.0, "[SNAKE_PATH_CXX] %s", result.reason.c_str());
       return;
     }
+    if (!planner_->releasePathSnapshot(result.path)) {
+      ROS_ERROR_THROTTLE(1.0,
+          "[SNAKE_PATH_CXX] refuse to publish rewritten released point");
+      return;
+    }
     display_paths_[result.path.path_id] = result.path;
     ++path_version_;
     ++snapshot_seq_;
