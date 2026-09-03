@@ -142,6 +142,22 @@
 
   ---
 
+  ## Repository Artifact Hygiene
+
+  - Prefer extending an existing relevant test file or test target instead of
+    creating a new test file for each bug, ticket, or regression.
+  - Create a new permanent test file only when the ticket explicitly requires it
+    or when the regression cannot reasonably fit an existing test target.
+  - Do not create repository-local investigation notes, process reports, scratch
+    scripts, temporary diagnostics, or ad-hoc Markdown summaries unless they are
+    explicitly requested as deliverables.
+  - Put temporary diagnostic scripts, logs, replay helpers, and intermediate
+    analysis artifacts under `/tmp` whenever practical.
+  - Before completing a task, remove temporary artifacts created by that task.
+    Never delete unrelated pre-existing user files or untracked files.
+  - Report ticket results directly in the final response instead of creating an
+    additional report file unless a persistent document is explicitly requested.
+
   ## Decision Priority
 
   When multiple implementations are possible, prefer, in order:
