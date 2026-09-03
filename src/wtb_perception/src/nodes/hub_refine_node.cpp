@@ -24,7 +24,7 @@
 #include <visualization_msgs/Marker.h>
 #include <visualization_msgs/MarkerArray.h>
 
-#include "wtb_perception/fermat_hub_refinement.hpp"
+#include "wtb_perception/hub_refine_manager.hpp"
 
 namespace wtb_perception {
 namespace {
@@ -60,12 +60,11 @@ bool sameIdentity(const std_msgs::Header& left,
 
 }  // namespace
 
-class FermatHubRefinementNode {
+class HubRefineNode {
  public:
-  FermatHubRefinementNode()
+  HubRefineNode()
       : private_node_("~"),
-        refinement_(loadRefinementConfig()),
-        fsm_(loadFsmConfig()) {
+        manager_(loadManagerConfig()) {
     loadRuntimeConfig();
 
     hub_pub_ = node_.advertise<geometry_msgs::PointStamped>(
@@ -97,30 +96,30 @@ class FermatHubRefinementNode {
 
     occupancy_sub_ = node_.subscribe(
         occupancy_topic_, 1,
-        &FermatHubRefinementNode::occupancyCallback, this);
+        &HubRefineNode::occupancyCallback, this);
     if (use_blade_cloud_hints_) {
       blade_cloud_sub_ = node_.subscribe(
           blade_cloud_topic_, 1,
-          &FermatHubRefinementNode::bladeCloudCallback, this);
+          &HubRefineNode::bladeCloudCallback, this);
     }
     normal_sub_ = node_.subscribe(
         "/rotor_normal", 1,
-        &FermatHubRefinementNode::normalCallback, this);
+        &HubRefineNode::normalCallback, this);
     plane_sub_ = node_.subscribe(
         rotor_plane_topic_, 1,
-        &FermatHubRefinementNode::planeCallback, this);
+        &HubRefineNode::planeCallback, this);
     odometry_sub_ = node_.subscribe(
         odometry_topic_, 1,
-        &FermatHubRefinementNode::odometryCallback, this);
+        &HubRefineNode::odometryCallback, this);
     stop_sub_ = node_.subscribe(
         climb_stop_topic_, 1,
-        &FermatHubRefinementNode::stopCallback, this);
+        &HubRefineNode::stopCallback, this);
     coarse_ready_sub_ = node_.subscribe(
         coarse_ready_topic_, 1,
-        &FermatHubRefinementNode::coarseReadyCallback, this);
+        &HubRefineNode::coarseReadyCallback, this);
     target_reached_sub_ = node_.subscribe(
         target_reached_topic_, 1,
-        &FermatHubRefinementNode::targetReachedCallback, this);
+        &HubRefineNode::targetReachedCallback, this);
 
     climb_stop_latched_ = !require_climb_stop_;
     publishBool(target_ready_pub_, false);
@@ -132,14 +131,14 @@ class FermatHubRefinementNode {
 
     coordinator_timer_ = node_.createTimer(
         ros::Duration(1.0 / coordinator_rate_hz_),
-        &FermatHubRefinementNode::coordinatorCallback, this);
+        &HubRefineNode::coordinatorCallback, this);
     heartbeat_timer_ = node_.createTimer(
         ros::Duration(1.0 / target_heartbeat_hz_),
-        &FermatHubRefinementNode::heartbeatCallback, this);
+        &HubRefineNode::heartbeatCallback, this);
     ROS_INFO_STREAM("Fermat C++ refinement ready: occupancy="
                     << occupancy_topic_ << " resolution="
                     << std::fixed << std::setprecision(3)
-                    << refinement_.config().resolution_m
+                    << manager_.refinementConfig().resolution_m
                     << "m target_distance=" << target_distance_m_ << "m");
   }
 
@@ -275,6 +274,25 @@ class FermatHubRefinementNode {
     return config;
   }
 
+  HubRefineManagerConfig loadManagerConfig() {
+    HubRefineManagerConfig config;
+    config.refinement = loadRefinementConfig();
+    config.fsm = loadFsmConfig();
+    double target_distance = 15.0;
+    private_node_.param("target_distance", target_distance, target_distance);
+    private_node_.param("fermat/target_distance", config.target_distance_m,
+                        target_distance);
+    private_node_.param("fermat/max_target_step_ring_ratio",
+                        config.max_target_step_ratio, config.max_target_step_ratio);
+    private_node_.param("fermat/odometry_timeout_s", config.odometry_timeout_s,
+                        config.odometry_timeout_s);
+    config.target_distance_m = std::max(config.refinement.resolution_m,
+                                        config.target_distance_m);
+    config.max_target_step_ratio = std::max(0.1, config.max_target_step_ratio);
+    config.odometry_timeout_s = std::max(0.1, config.odometry_timeout_s);
+    return config;
+  }
+
   void loadRuntimeConfig() {
     private_node_.param("fermat/frame_id", frame_id_, std::string("map"));
     frame_id_ = normalizedFrame(frame_id_);
@@ -314,7 +332,7 @@ class FermatHubRefinementNode {
     private_node_.param("fermat/target_heartbeat_hz", target_heartbeat_hz_,
                         5.0);
     private_node_.param("fermat/map_wait_warning_s", map_wait_warning_s_, 5.0);
-    target_distance_m_ = std::max(refinement_.config().resolution_m,
+    target_distance_m_ = std::max(manager_.refinementConfig().resolution_m,
                                   target_distance_m_);
     max_target_step_ratio_ = std::max(0.1, max_target_step_ratio_);
     odometry_timeout_s_ = std::max(0.1, odometry_timeout_s_);
@@ -360,14 +378,12 @@ class FermatHubRefinementNode {
                                 ? ros::Time::now()
                                 : message->header.stamp;
     std::lock_guard<std::mutex> lock(mutex_);
-    occupied_points_ = std::move(points);
-    map_stamp_s_ = stamp.toSec();
     ++map_revision_;
+    manager_.setOccupancy(std::move(points), map_revision_, stamp.toSec());
     ROS_INFO_THROTTLE(2.0,
                       "occupancy snapshot rev=%lu occupied=%zu resolution=%.3fm",
                       static_cast<unsigned long>(map_revision_),
-                      occupied_points_.size(),
-                      refinement_.config().resolution_m);
+                      0UL, manager_.refinementConfig().resolution_m);
   }
 
   static int bladeColorLabel(std::uint32_t packed) {
@@ -443,8 +459,7 @@ class FermatHubRefinementNode {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    blade_hint_points_ = std::move(points);
-    blade_hint_labels_ = std::move(labels);
+    manager_.setBladeHints(std::move(points), std::move(labels));
   }
 
   void normalCallback(const geometry_msgs::Vector3StampedConstPtr& message) {
@@ -452,17 +467,11 @@ class FermatHubRefinementNode {
       ROS_ERROR_THROTTLE(2.0, "rotor normal frame mismatch");
       return;
     }
-    Eigen::Vector3d normal(message->vector.x, message->vector.y,
-                           message->vector.z);
-    const double norm = normal.norm();
-    if (!finiteVector(normal) || norm <= 1.0e-9) return;
+    const Eigen::Vector3d normal(message->vector.x, message->vector.y,
+                                 message->vector.z);
+    if (!finiteVector(normal)) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    const FermatPhase phase = fsm_.snapshot().phase;
-    if (phase == FermatPhase::WAIT_CLIMB_STOP ||
-        phase == FermatPhase::WAIT_COARSE_GEOMETRY) {
-      rotor_normal_ = normal / norm;
-      have_rotor_normal_ = true;
-    }
+    manager_.setCoarseNormal(normal);
   }
 
   void planeCallback(const geometry_msgs::PointStampedConstPtr& message) {
@@ -474,12 +483,7 @@ class FermatHubRefinementNode {
                                 message->point.z);
     if (!finiteVector(plane)) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    const FermatPhase phase = fsm_.snapshot().phase;
-    if (phase == FermatPhase::WAIT_CLIMB_STOP ||
-        phase == FermatPhase::WAIT_COARSE_GEOMETRY) {
-      rotor_plane_ = plane;
-      have_rotor_plane_ = true;
-    }
+    manager_.setCoarsePlane(plane);
   }
 
   void odometryCallback(const nav_msgs::OdometryConstPtr& message) {
@@ -491,231 +495,40 @@ class FermatHubRefinementNode {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    odometry_position_ = position;
-    odometry_frame_ = normalizedFrame(message->header.frame_id);
-    odometry_received_s_ = ros::Time::now().toSec();
-    have_odometry_ = true;
+    manager_.setOdometry(position, frameMatches(message->header.frame_id),
+                         ros::Time::now().toSec());
   }
 
   void stopCallback(const std_msgs::BoolConstPtr& message) {
     if (!message->data) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    climb_stop_latched_ = true;
+    manager_.setClimbStopped(true);
   }
 
   void coarseReadyCallback(const std_msgs::BoolConstPtr& message) {
     std::lock_guard<std::mutex> lock(mutex_);
-    coarse_ready_ = message->data;
+    manager_.setCoarseReady(message->data);
   }
 
   void targetReachedCallback(const std_msgs::HeaderConstPtr& message) {
     std::lock_guard<std::mutex> lock(mutex_);
-    const FermatPhase phase = fsm_.snapshot().phase;
-    if ((phase == FermatPhase::WAIT_TARGET_REACHED ||
-         phase == FermatPhase::WAIT_FINAL_TARGET_REACHED) &&
-        active_target_ && sameIdentity(*message, active_target_identity_)) {
-      pending_target_ack_ = true;
-      pending_target_identity_ = *message;
-      return;
-    }
-    if (phase != FermatPhase::GEOMETRY_CONVERGED &&
-        phase != FermatPhase::FAILED_HOLD) {
-      ROS_WARN_THROTTLE(2.0,
-                        "ignoring stale target ACK seq=%u phase=%s",
-                        message->seq, toString(phase).c_str());
-    }
-  }
-
-  bool odometryValid(double now_s) const {
-    const double age = now_s - odometry_received_s_;
-    return have_odometry_ && finiteVector(odometry_position_) &&
-           (frame_id_.empty() || odometry_frame_ == frame_id_) &&
-           std::isfinite(age) && age >= 0.0 && age <= odometry_timeout_s_;
-  }
-
-  bool coarseInputsReady(double now_s) const {
-    return climb_stop_latched_ && coarse_ready_ &&
-           have_rotor_normal_ && have_rotor_plane_ && odometryValid(now_s);
-  }
-
-  FermatFsmContext context(double now_s) const {
-    FermatFsmContext value;
-    value.now_s = now_s;
-    value.climb_stop_latched = climb_stop_latched_;
-    value.coarse_inputs_ready = coarseInputsReady(now_s);
-    value.map_revision = map_revision_;
-    value.map_stamp_s = map_stamp_s_;
-    value.target_ack_matches = pending_target_ack_ && active_target_ &&
-        sameIdentity(pending_target_identity_, active_target_identity_);
-    value.target_ack_odometry_valid = odometryValid(now_s);
-    return value;
+    manager_.acknowledgeTarget(message->seq, message->stamp.toSec());
   }
 
   void coordinatorCallback(const ros::TimerEvent&) {
     std::lock_guard<std::mutex> lock(mutex_);
     const double now_s = ros::Time::now().toSec();
-    FermatFsmUpdate update = fsm_.update(context(now_s));
-    applyUpdate(update, now_s);
-    if (update.run_search) runSearch(now_s);
-
-    if (fsm_.snapshot().phase == FermatPhase::WAIT_COARSE_GEOMETRY &&
-        !coarseInputsReady(now_s)) {
-      ROS_WARN_THROTTLE(
-          3.0, "waiting for coarse normal/plane/odometry before Fermat search");
-    } else if (fsm_.snapshot().phase == FermatPhase::WAIT_NEW_OCCUPANCY_MAP &&
-               now_s - fsm_.snapshot().phase_started_s > map_wait_warning_s_) {
-      ROS_WARN_THROTTLE(
-          2.0, "waiting for occupancy acquired after target arrival");
+    const ros::Time target_stamp = monotonicTime(&last_target_stamp_ns_);
+    const HubRefineManagerUpdate update = manager_.update(now_s, target_stamp.toSec());
+    if (update.phase_changed) publishPhase();
+    if (update.publish_geometry) {
+      const std_msgs::Header identity = publishGeometry(update.geometry);
+      converged_identity_pub_.publish(update.publish_converged ? identity : std_msgs::Header());
+      publishBool(converged_pub_, update.publish_converged);
     }
-  }
-
-  void applyUpdate(const FermatFsmUpdate& update, double now_s) {
-    if (update.reset_session) resetSession();
-    if (update.capture_search_origin) {
-      if (!odometryValid(now_s)) {
-        failImmediately(now_s, "odometry invalid while capturing search origin");
-        return;
-      }
-      search_origin_ = odometry_position_;
-      have_search_origin_ = true;
-      if (!have_locked_normal_) {
-        locked_normal_ = rotor_normal_;
-        have_locked_normal_ = true;
-        have_hub_reference_ = false;
-      }
-      ROS_INFO("Fermat search origin captured: (%.3f, %.3f, %.3f)",
-               search_origin_.x(), search_origin_.y(), search_origin_.z());
-    }
-    if (update.alignment_complete) {
-      publishBool(alignment_complete_pub_, true);
-      ROS_INFO("final precise hub-alignment target reached");
-    }
-    if (update.changed) {
-      publishPhase();
-      ROS_INFO("Fermat phase -> %s: %s",
-               toString(fsm_.snapshot().phase).c_str(),
-               update.reason.c_str());
-    }
-    if (fsm_.snapshot().phase == FermatPhase::FAILED_HOLD && update.changed) {
-      publishFailureState(fsm_.snapshot().failure_detail);
-    }
-    if (pending_target_ack_) pending_target_ack_ = false;
-  }
-
-  void runSearch(double now_s) {
-    if (!have_search_origin_ || !have_locked_normal_ || !have_rotor_plane_) {
-      failImmediately(now_s, "search inputs became unavailable");
-      return;
-    }
-    FermatRefinementInput input;
-    input.occupied_voxel_centers = occupied_points_;
-    input.coarse_normal = locked_normal_;
-    input.plane_reference = have_hub_reference_ ? hub_reference_
-                                                 : rotor_plane_;
-    input.search_origin = search_origin_;
-    input.blade_hint_points = blade_hint_points_;
-    input.blade_hint_labels = blade_hint_labels_;
-    input.map_revision = map_revision_;
-    const ros::WallTime started = ros::WallTime::now();
-    FermatRefinementResult result = refinement_.refine(input);
-    const double runtime_ms =
-        1000.0 * (ros::WallTime::now() - started).toSec();
-
-    FermatFsmContext search_context = context(now_s);
-    search_context.search_completed = true;
-    search_context.search_succeeded = result.success;
-    search_context.failure_detail = result.reason;
-    FermatConvergenceMetrics metrics;
-    if (result.success && have_previous_result_) {
-      metrics = refinement_.alignAndCheck(&result, previous_result_);
-      search_context.geometry_converged = metrics.converged;
-      ROS_INFO("Fermat convergence: dir_max=%.3fdeg hub=%.3f/%.3fm normal=%.3fdeg",
-               *std::max_element(metrics.direction_errors_deg.begin(),
-                                 metrics.direction_errors_deg.end()),
-               metrics.hub_change_m, metrics.hub_threshold_m,
-               metrics.normal_error_deg);
-    }
-    if (result.success) {
-      const Eigen::Vector3d target_position =
-          result.fermat_hub + target_distance_m_ * result.normal;
-      const double correction = (target_position - search_origin_).norm();
-      const double maximum = std::max(
-          6.0 * refinement_.config().resolution_m,
-          max_target_step_ratio_ * result.ring_radius_m);
-      if (!std::isfinite(correction) || correction > maximum) {
-        search_context.search_completed = false;
-        search_context.search_succeeded = false;
-        search_context.fatal_failure = true;
-        std::ostringstream detail;
-        detail << "refined target correction " << correction
-               << "m exceeds adaptive limit " << maximum << "m";
-        search_context.failure_detail = detail.str();
-      }
-    }
-
-    FermatFsmUpdate update = fsm_.update(search_context);
-    if (result.success && !search_context.fatal_failure &&
-        (update.publish_geometry || update.publish_target)) {
-      result.outer_iteration =
-          static_cast<std::uint32_t>(fsm_.snapshot().outer_iteration);
-      hub_reference_ = result.fermat_hub;
-      have_hub_reference_ = true;
-      if (update.publish_geometry) {
-        const std_msgs::Header geometry_identity = publishGeometry(result);
-        if (update.publish_converged) {
-          converged_identity_pub_.publish(geometry_identity);
-          publishBool(converged_pub_, true);
-        } else {
-          converged_identity_pub_.publish(std_msgs::Header());
-          publishBool(converged_pub_, false);
-        }
-      }
-      if (update.publish_target) activateTarget(result, update.final_target);
-      previous_result_ = result;
-      have_previous_result_ = true;
-      ROS_INFO("BRI search rev=%lu succeeded: depth=%.2fm radius=%.2fm eps=%.2fm (%.0fms)",
-               static_cast<unsigned long>(result.map_revision),
-               result.search_depth_m, result.ring_radius_m,
-               result.eps_used_m, runtime_ms);
-    } else if (!result.success) {
-      ROS_WARN("BRI search rev=%lu failed: %s (%.0fms)",
-               static_cast<unsigned long>(map_revision_),
-               result.reason.c_str(), runtime_ms);
-    }
-    applyUpdate(update, now_s);
-  }
-
-  void failImmediately(double now_s, const std::string& detail) {
-    FermatFsmContext failure = context(now_s);
-    failure.fatal_failure = true;
-    failure.failure_detail = detail;
-    applyUpdate(fsm_.update(failure), now_s);
-  }
-
-  void resetSession() {
-    refinement_.reset();
-    have_locked_normal_ = false;
-    have_search_origin_ = false;
-    have_hub_reference_ = false;
-    have_previous_result_ = false;
-    active_target_ = false;
-    pending_target_ack_ = false;
-    publishBool(target_ready_pub_, false);
-    target_identity_pub_.publish(std_msgs::Header());
-    publishBool(converged_pub_, false);
-    converged_identity_pub_.publish(std_msgs::Header());
-    publishBool(alignment_complete_pub_, false);
-  }
-
-  void publishFailureState(const std::string& detail) {
-    ROS_ERROR("Fermat refinement failed safely: %s", detail.c_str());
-    active_target_ = false;
-    pending_target_ack_ = false;
-    publishBool(target_ready_pub_, false);
-    target_identity_pub_.publish(std_msgs::Header());
-    publishBool(converged_pub_, false);
-    converged_identity_pub_.publish(std_msgs::Header());
-    publishBool(alignment_complete_pub_, false);
+    if (update.target_cleared) { publishBool(target_ready_pub_, false); target_identity_pub_.publish(std_msgs::Header()); }
+    if (update.alignment_complete) publishBool(alignment_complete_pub_, true);
+    if (update.failed) { ROS_ERROR("Fermat refinement failed safely: %s", update.failure_detail.c_str()); publishBool(converged_pub_, false); converged_identity_pub_.publish(std_msgs::Header()); publishBool(alignment_complete_pub_, false); }
   }
 
   ros::Time monotonicTime(std::uint64_t* previous_ns) const {
@@ -952,7 +765,7 @@ class FermatHubRefinementNode {
 
 int main(int argc, char** argv) {
   ros::init(argc, argv, "fermat_hub_refinement");
-  wtb_perception::FermatHubRefinementNode node;
+  wtb_perception::HubRefineNode node;
   ros::spin();
   return 0;
 }

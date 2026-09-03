@@ -42,7 +42,8 @@ add_library(wtb_perception_core
   src/blade/blade_bbox_tracker.cpp
   src/blade/blade_geometry_ros.cpp
   src/front_geometry_detector.cpp
-  src/fermat_hub_refinement.cpp
+  src/fermat_refiner.cpp
+  src/hub_refine_manager.cpp
   src/blade_rest_angle_estimator.cpp
   src/tower/tower_cloud_filter.cpp
   src/tower/tower_profile_estimator.cpp
@@ -59,10 +60,10 @@ target_link_libraries(front_geometry_node
   ${catkin_LIBRARIES}
 )
 
-add_executable(fermat_hub_refinement_node
-  src/nodes/fermat_hub_refinement_node.cpp
+add_executable(hub_refine_node
+  src/nodes/hub_refine_node.cpp
 )
-target_link_libraries(fermat_hub_refinement_node
+target_link_libraries(hub_refine_node
   wtb_perception_core
   ${catkin_LIBRARIES}
 )
@@ -195,7 +196,7 @@ endif()
 install(TARGETS
   wtb_perception_core
   front_geometry_node
-  fermat_hub_refinement_node
+  hub_refine_node
   blade_rest_angle_node
   tower_profile_node
   blade_bbox_node

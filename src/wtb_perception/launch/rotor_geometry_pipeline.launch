@@ -18,7 +18,7 @@
 
   <node if="$(arg use_fermat_refinement)"
         pkg="wtb_perception"
-        type="fermat_hub_refinement_node"
+        type="hub_refine_node"
         name="fermat_hub_refinement"
         output="screen">
     <param name="target_distance" value="$(arg target_distance)"/>
