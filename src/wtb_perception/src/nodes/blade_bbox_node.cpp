@@ -180,7 +180,7 @@ class BladeBBoxNode {
         status_marker_topic_, 1);
     selected_blade_pub_ = node_.advertise<std_msgs::Int32>(
         selected_blade_topic_, 1, true);
-    bbox_state_pub_ = node_.advertise<fans_move::BladeBBox>(
+    bbox_state_pub_ = node_.advertise<wtb_interfaces::BladeBBox>(
         bbox_state_topic_, 1, true);
 
     hub_sub_ = node_.subscribe(hub_topic_, 1, &BladeBBoxNode::hubCallback, this);
@@ -858,7 +858,7 @@ class BladeBBoxNode {
     } else {
       published.status += "|YELLOW_UNALIGNED";
     }
-    fans_move::BladeBBox message = geometryToBladeBBox(published);
+    wtb_interfaces::BladeBBox message = geometryToBladeBBox(published);
     // Legacy Python keeps these business timestamps at zero even though its
     // tracker core records the real observation times. Preserve that ROS
     // compatibility contract without altering the frozen C++ core state.

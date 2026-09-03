@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include <fans_move/BladeBBox.h>
+#include <wtb_interfaces/BladeBBox.h>
 #include <geometry_msgs/PointStamped.h>
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
@@ -414,7 +414,7 @@ class BladePathPlannerNode {
         path_id, static_cast<std::int32_t>(message->point_index));
   }
 
-  void bboxCallback(const fans_move::BladeBBox::ConstPtr& message) {
+  void bboxCallback(const wtb_interfaces::BladeBBox::ConstPtr& message) {
     if (!message->valid) return;
     const int blade_id = message->blade_id;
     if (master_blade_id_ != 0 && blade_id != master_blade_id_) return;
@@ -648,7 +648,7 @@ class BladePathPlannerNode {
 
   BladePathPlannerConfig planner_config_;
   std::unique_ptr<BladePathPlanner> planner_;
-  fans_move::BladeBBox bbox_;
+  wtb_interfaces::BladeBBox bbox_;
   bool has_bbox_ = false;
   BladeCloud blade_cloud_;
   std::string cloud_frame_;

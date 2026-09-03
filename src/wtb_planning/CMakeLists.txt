@@ -4,7 +4,6 @@ project(wtb_planning)
 add_compile_options(-std=c++14 -Wall -Wextra -Wpedantic)
 
 find_package(catkin REQUIRED COMPONENTS
-  fans_move
   geometry_msgs
   roscpp
   sensor_msgs
@@ -20,7 +19,6 @@ catkin_package(
   INCLUDE_DIRS include
   LIBRARIES wtb_planning_core
   CATKIN_DEPENDS
-    fans_move
     geometry_msgs
     roscpp
     sensor_msgs

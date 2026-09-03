@@ -32,11 +32,11 @@ from visualization_msgs.msg import Marker, MarkerArray
 from wtb_interfaces.msg import ActivePointPair
 
 try:
-    from fans_move.msg import BladeBBox, InspectionPathArray, InspectionPoint
+    from wtb_interfaces.msg import BladeBBox, InspectionPathArray, InspectionPoint
 except ModuleNotFoundError as exc:
     raise RuntimeError(
         "未找到已编译的叶片巡检消息，请先在工作区执行: "
-        "catkin build fans_move") from exc
+        "catkin build wtb_interfaces") from exc
 
 
 # 状态名保持为稳定接口，RViz、日志和上层程序均可直接使用。

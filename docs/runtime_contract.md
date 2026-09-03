@@ -245,7 +245,7 @@
 | `/inspection_paths` | `MarkerArray` / 1 / no | 规划预览可视化，不是执行器路径输入 |
 | `/blade_bbox_status` | `Marker` / 1 / no | 调试状态 |
 | `/blade_bbox/selected_blade_id` | `Int32` / 1 / yes | 选择结果 |
-| `/blade_bbox/state` | `fans_move/BladeBBox` / 1 / yes | 结构化 bbox；含 `valid/stable/frozen`、`last_cloud_stamp`、`last_extension_stamp` |
+| `/blade_bbox/state` | `wtb_interfaces/BladeBBox` / 1 / yes | 结构化 bbox；含 `valid/stable/frozen`、`last_cloud_stamp`、`last_extension_stamp` |
 | `/blade_bbox/freeze` | `std_srvs/SetBool` | **实际注册**；冻结/解冻结构化观察盒 |
 
 ### Parameters / Timer / Thread / State

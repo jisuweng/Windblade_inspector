@@ -4,7 +4,7 @@
 import unittest
 
 import rospy
-from fans_move.msg import BladeBBox
+from wtb_interfaces.msg import BladeBBox
 
 from wtb_perception.blade_bbox_conversion import (
     blade_bbox_msg_to_geometry,

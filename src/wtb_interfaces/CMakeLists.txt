@@ -10,6 +10,7 @@ find_package(catkin REQUIRED COMPONENTS
 add_message_files(
   FILES
   ActivePointPair.msg
+  BladeBBox.msg
   InspectionPoint.msg
   InspectionPath.msg
   InspectionPathArray.msg

@@ -4,7 +4,6 @@ project(wtb_perception)
 add_compile_options(-std=c++14 -Wall -Wextra -Wpedantic)
 
 find_package(catkin REQUIRED COMPONENTS
-  fans_move
   geometry_msgs
   nav_msgs
   roscpp
@@ -22,7 +21,6 @@ catkin_package(
   INCLUDE_DIRS include
   LIBRARIES wtb_perception_core
   CATKIN_DEPENDS
-    fans_move
     geometry_msgs
     nav_msgs
     roscpp

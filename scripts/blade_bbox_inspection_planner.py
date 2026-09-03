@@ -28,11 +28,11 @@ import rospy
 from geometry_msgs.msg import Point, PointStamped, PoseArray
 from geometry_msgs.msg import Vector3, Vector3Stamped
 try:
-    from fans_move.msg import BladeBBox, InspectionPoint
+    from wtb_interfaces.msg import BladeBBox, InspectionPoint
 except ModuleNotFoundError as exc:
     raise RuntimeError(
         "未找到已编译的叶片巡检消息，请先在工作区执行: "
-        "catkin build fans_move") from exc
+        "catkin build wtb_interfaces") from exc
 from nav_msgs.msg import Odometry
 from sensor_msgs import point_cloud2
 from sensor_msgs.msg import PointCloud2, PointField

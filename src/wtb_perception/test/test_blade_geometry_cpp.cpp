@@ -11,8 +11,8 @@ void expectVector(const Eigen::Vector3d& actual, double x, double y, double z) {
   EXPECT_DOUBLE_EQ(actual.z(), z);
 }
 
-fans_move::BladeBBox representativeMessage() {
-  fans_move::BladeBBox message;
+wtb_interfaces::BladeBBox representativeMessage() {
+  wtb_interfaces::BladeBBox message;
   message.header.frame_id = "map";
   message.header.stamp = ros::Time(17U, 230U);
   message.blade_id = 2;
