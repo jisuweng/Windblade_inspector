@@ -15,7 +15,7 @@
         <visual>
             <origin rpy="0 0 0" xyz="0 0 0" />
             <geometry>
-                <mesh filename="/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/base_link.STL" />
+                <mesh filename="/home/byz/WTBinspector_ws/src/uav_simulator/fans_model/wind_generator_description/meshes/base_link.STL" />
             </geometry>
             <material name="">
                 <color rgba="1 1 1 1" />
@@ -24,7 +24,7 @@
         <collision>
             <origin rpy="0 0 0" xyz="0 0 0" />
             <geometry>
-                <mesh filename="/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/base_link.STL" />
+                <mesh filename="/home/byz/WTBinspector_ws/src/uav_simulator/fans_model/wind_generator_description/meshes/base_link.STL" />
             </geometry>
         </collision>
     </link>
@@ -39,7 +39,7 @@
         <visual>
             <origin rpy="0 0 0" xyz="0 0 0" />
             <geometry>
-                <mesh filename="/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/link1.STL" />
+                <mesh filename="/home/byz/WTBinspector_ws/src/uav_simulator/fans_model/wind_generator_description/meshes/link1.STL" />
             </geometry>
             <material name="">
                 <color rgba="1 1 1 1" />
@@ -48,7 +48,7 @@
         <collision>
             <origin rpy="0 0 0" xyz="0 0 0" />
             <geometry>
-                <mesh filename="/home/byz/WTBinspector_ws/src/fans_model/wind_generator_description/meshes/link1.STL" />
+                <mesh filename="/home/byz/WTBinspector_ws/src/uav_simulator/fans_model/wind_generator_description/meshes/link1.STL" />
             </geometry>
         </collision>
     </link>
