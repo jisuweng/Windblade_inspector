@@ -121,7 +121,7 @@ class HubRefineNode {
         target_reached_topic_, 1,
         &HubRefineNode::targetReachedCallback, this);
 
-    climb_stop_latched_ = !require_climb_stop_;
+    manager_.setClimbStopped(!require_climb_stop_);
     publishBool(target_ready_pub_, false);
     target_identity_pub_.publish(std_msgs::Header());
     publishBool(converged_pub_, false);
@@ -579,14 +579,12 @@ class HubRefineNode {
     return header;
   }
 
-  geometry_msgs::PoseStamped makeTarget(
-      const FermatRefinementResult& result) const {
+  geometry_msgs::PoseStamped makeTarget(const HubRefineTarget& target) const {
     geometry_msgs::PoseStamped target;
     target.header.frame_id = frame_id_;
-    const Eigen::Vector3d position =
-        result.fermat_hub + target_distance_m_ * result.normal;
+    const Eigen::Vector3d position = target.position;
     target.pose.position = pointMessage(position);
-    const Eigen::Vector3d look = result.fermat_hub - position;
+    const Eigen::Vector3d look = target.hub - position;
     if (std::hypot(look.x(), look.y()) > 1.0e-9) {
       const double yaw = std::atan2(look.y(), look.x());
       target.pose.orientation.z = std::sin(0.5 * yaw);
@@ -597,41 +595,28 @@ class HubRefineNode {
     return target;
   }
 
-  void activateTarget(const FermatRefinementResult& result, bool final_target) {
-    active_target_pose_ = makeTarget(result);
-    active_target_pose_.header.stamp = monotonicTime(&last_target_stamp_ns_);
-    ++target_sequence_;
-    if (target_sequence_ == 0) ++target_sequence_;
-    active_target_identity_ = std_msgs::Header();
-    active_target_identity_.seq = target_sequence_;
-    active_target_identity_.stamp = active_target_pose_.header.stamp;
-    active_target_identity_.frame_id = frame_id_;
-    active_target_ = true;
-    pending_target_ack_ = false;
-    publishBool(alignment_complete_pub_, false);
-    publishTargetHeartbeat();
-    ROS_INFO("inspection target id=%u (%s): (%.3f, %.3f, %.3f)",
-             target_sequence_, final_target ? "final" : "refinement",
-             active_target_pose_.pose.position.x,
-             active_target_pose_.pose.position.y,
-             active_target_pose_.pose.position.z);
-  }
-
   void heartbeatCallback(const ros::TimerEvent&) {
     std::lock_guard<std::mutex> lock(mutex_);
     publishTargetHeartbeat();
   }
 
   void publishTargetHeartbeat() {
-    if (!active_target_) return;
+    const HubRefineTarget* target = manager_.activeTarget();
+    if (target == nullptr) return;
+    geometry_msgs::PoseStamped pose = makeTarget(*target);
+    pose.header.stamp.fromSec(target->stamp_s);
+    std_msgs::Header identity;
+    identity.seq = target->sequence;
+    identity.stamp = pose.header.stamp;
+    identity.frame_id = frame_id_;
     publishBool(target_ready_pub_, true);
-    target_identity_pub_.publish(active_target_identity_);
-    target_pub_.publish(active_target_pose_);
+    target_identity_pub_.publish(identity);
+    target_pub_.publish(pose);
   }
 
   void publishPhase() {
     std_msgs::String phase;
-    phase.data = toString(fsm_.snapshot().phase);
+    phase.data = toString(manager_.snapshot().phase);
     phase_pub_.publish(phase);
   }
 
@@ -655,7 +640,7 @@ class HubRefineNode {
     clear.action = visualization_msgs::Marker::DELETEALL;
     output.markers.push_back(clear);
     auto ring = marker(1, visualization_msgs::Marker::LINE_STRIP, stamp);
-    ring.scale.x = std::max(0.03, 0.25 * refinement_.config().resolution_m);
+    ring.scale.x = std::max(0.03, 0.25 * manager_.refinementConfig().resolution_m);
     ring.color.r = 0.15; ring.color.g = 0.75; ring.color.b = 1.0;
     ring.color.a = 0.7;
     for (const auto& point : result.ring_points) {
@@ -665,7 +650,7 @@ class HubRefineNode {
     output.markers.push_back(ring);
     auto hits = marker(2, visualization_msgs::Marker::SPHERE_LIST, stamp);
     hits.scale.x = hits.scale.y = hits.scale.z =
-        std::max(0.08, refinement_.config().resolution_m);
+        std::max(0.08, manager_.refinementConfig().resolution_m);
     hits.color.r = 0.75; hits.color.b = 1.0; hits.color.a = 0.75;
     for (const auto& point : result.bri_hits) {
       hits.points.push_back(pointMessage(point));
@@ -673,7 +658,7 @@ class HubRefineNode {
     output.markers.push_back(hits);
     auto centers = marker(3, visualization_msgs::Marker::SPHERE_LIST, stamp);
     centers.scale.x = centers.scale.y = centers.scale.z =
-        std::max(0.25, 1.5 * refinement_.config().resolution_m);
+        std::max(0.25, 1.5 * manager_.refinementConfig().resolution_m);
     centers.color.r = 1.0; centers.color.g = 0.75; centers.color.a = 1.0;
     for (const auto& point : result.bri_centers) {
       centers.points.push_back(pointMessage(point));
@@ -682,11 +667,11 @@ class HubRefineNode {
     auto hub = marker(5, visualization_msgs::Marker::SPHERE, stamp);
     hub.pose.position = pointMessage(result.fermat_hub);
     hub.scale.x = hub.scale.y = hub.scale.z =
-        std::max(0.35, 2.0 * refinement_.config().resolution_m);
+        std::max(0.35, 2.0 * manager_.refinementConfig().resolution_m);
     hub.color.r = 1.0; hub.color.a = 1.0;
     output.markers.push_back(hub);
     auto rays = marker(8, visualization_msgs::Marker::LINE_LIST, stamp);
-    rays.scale.x = std::max(0.04, 0.3 * refinement_.config().resolution_m);
+    rays.scale.x = std::max(0.04, 0.3 * manager_.refinementConfig().resolution_m);
     rays.color.g = 1.0; rays.color.a = 0.85;
     for (const auto& center : result.bri_centers) {
       rays.points.push_back(pointMessage(result.fermat_hub));
@@ -699,8 +684,7 @@ class HubRefineNode {
   ros::NodeHandle node_;
   ros::NodeHandle private_node_;
   bool require_climb_stop_{true};
-  FermatHubRefinement refinement_;
-  FermatRefinementFsm fsm_;
+  HubRefineManager manager_;
   std::mutex mutex_;
 
   std::string frame_id_;
@@ -717,36 +701,7 @@ class HubRefineNode {
   bool use_blade_cloud_hints_{false};
   int max_blade_hint_points_{50000};
 
-  std::vector<Eigen::Vector3d> occupied_points_;
-  std::vector<Eigen::Vector3d> blade_hint_points_;
-  std::vector<int> blade_hint_labels_;
   std::uint64_t map_revision_{0};
-  double map_stamp_s_{0.0};
-  Eigen::Vector3d rotor_normal_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d rotor_plane_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d locked_normal_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d hub_reference_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d search_origin_{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d odometry_position_{Eigen::Vector3d::Zero()};
-  std::string odometry_frame_;
-  double odometry_received_s_{-std::numeric_limits<double>::infinity()};
-  bool have_rotor_normal_{false};
-  bool have_rotor_plane_{false};
-  bool have_locked_normal_{false};
-  bool have_hub_reference_{false};
-  bool have_search_origin_{false};
-  bool have_odometry_{false};
-  bool climb_stop_latched_{false};
-  bool coarse_ready_{false};
-
-  FermatRefinementResult previous_result_;
-  bool have_previous_result_{false};
-  geometry_msgs::PoseStamped active_target_pose_;
-  std_msgs::Header active_target_identity_;
-  std_msgs::Header pending_target_identity_;
-  bool active_target_{false};
-  bool pending_target_ack_{false};
-  std::uint32_t target_sequence_{0};
   std::uint64_t last_target_stamp_ns_{0};
   std::uint64_t last_geometry_stamp_ns_{0};
 
