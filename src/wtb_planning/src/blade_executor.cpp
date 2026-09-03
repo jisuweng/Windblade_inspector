@@ -29,6 +29,13 @@ bool samePointIdentity(const ExecutionPathPoint& first,
          std::abs(first.progress_s - second.progress_s) <= kEpsilon;
 }
 
+bool samePointGeometry(const ExecutionPathPoint& first,
+                       const ExecutionPathPoint& second) {
+  return (first.flight_point - second.flight_point).norm() <= kEpsilon &&
+         (first.observation_point - second.observation_point).norm() <=
+             kEpsilon;
+}
+
 std::string expectedFace(const std::string& path_id) {
   if (path_id == "yellow" || path_id == "red" ||
       path_id == "purple" || path_id == "blue") {
@@ -88,6 +95,9 @@ void BladeExecutor::clearAuthorityExecution() {
   path_ = InspectionPathSnapshot();
   completed_indices_.clear();
   completed_points_.clear();
+  released_points_.clear();
+  realigned_unreleased_indices_.clear();
+  accepted_snapshot_seq_ = 0U;
   have_active_logical_ = false;
   active_logical_ = ExecutionPathPoint();
   have_bridge_ = false;
@@ -131,6 +141,16 @@ PathUpdateResult BladeExecutor::validatePath(
     result.reason = "path does not match requested authority path";
     return result;
   }
+  if (path.authority_epoch != authority_.epoch ||
+      path.blade_id != authority_.current_blade_id) {
+    result.reason = "path snapshot authority does not match execution authority";
+    return result;
+  }
+  if (path.path_version == 0U || path.snapshot_seq == 0U ||
+      path.path_version != path.snapshot_seq) {
+    result.reason = "path snapshot sequence is invalid";
+    return result;
+  }
   if (path.frame.empty() || path.path_id.empty() || path.face_id.empty()) {
     result.reason = "path metadata is incomplete";
     return result;
@@ -140,10 +160,20 @@ PathUpdateResult BladeExecutor::validatePath(
     result.reason = "path id and face metadata are inconsistent";
     return result;
   }
-  if (have_path_ && path_.stamp > 0.0 && path.stamp > 0.0 &&
-      path.stamp < path_.stamp) {
-    result.reason = "path snapshot is stale";
-    return result;
+  if (accepted_snapshot_seq_ != 0U) {
+    if (path.snapshot_seq < accepted_snapshot_seq_) {
+      result.reason = "path snapshot sequence is stale";
+      return result;
+    }
+    if (path.snapshot_seq == accepted_snapshot_seq_) {
+      if (!snapshotPayloadMatches(path)) {
+        result.reason = "path snapshot sequence payload changed";
+        return result;
+      }
+      result.accepted = true;
+      result.reason = "duplicate snapshot";
+      return result;
+    }
   }
 
   std::set<std::int32_t> indices;
@@ -182,11 +212,39 @@ PathUpdateResult BladeExecutor::validatePath(
       result.reason = "completed point identity changed";
       return result;
     }
-    if ((completed.second.flight_point - found->flight_point).norm() >
-            config_.max_path_point_shift ||
-        (completed.second.observation_point - found->observation_point).norm() >
-            config_.max_path_point_shift) {
-      result.reason = "completed point geometry was significantly rewritten";
+    if (!samePointGeometry(completed.second, *found)) {
+      result.reason = "completed point geometry changed";
+      return result;
+    }
+  }
+  if (have_active_logical_) {
+    const auto found = std::find_if(
+        path.points.begin(), path.points.end(),
+        [this](const ExecutionPathPoint& point) {
+          return point.point_index == active_logical_.point_index;
+        });
+    if (found == path.points.end() ||
+        !samePointIdentity(active_logical_, *found) ||
+        !samePointGeometry(active_logical_, *found)) {
+      result.reason = "active point was rewritten";
+      return result;
+    }
+  }
+  for (const auto& released : released_points_) {
+    if (completed_points_.count(released.first) != 0U ||
+        (have_active_logical_ &&
+         released.first == active_logical_.point_index)) {
+      continue;
+    }
+    const auto found = std::find_if(
+        path.points.begin(), path.points.end(),
+        [&released](const ExecutionPathPoint& point) {
+          return point.point_index == released.first;
+        });
+    if (found == path.points.end() ||
+        !samePointIdentity(released.second, *found) ||
+        !samePointGeometry(released.second, *found)) {
+      result.reason = "released rolling point was rewritten";
       return result;
     }
   }
@@ -194,42 +252,48 @@ PathUpdateResult BladeExecutor::validatePath(
   return result;
 }
 
+bool BladeExecutor::snapshotPayloadMatches(
+    const InspectionPathSnapshot& path) const {
+  if (!have_path_ || path.frame != path_.frame || path.path_id != path_.path_id ||
+      path.face_id != path_.face_id || path.finalized != path_.finalized ||
+      path.authority_epoch != path_.authority_epoch ||
+      path.blade_id != path_.blade_id || path.path_version != path_.path_version ||
+      path.snapshot_seq != path_.snapshot_seq ||
+      path.geometry_realigned != path_.geometry_realigned ||
+      path.points.size() != path_.points.size()) {
+    return false;
+  }
+  for (std::size_t index = 0U; index < path.points.size(); ++index) {
+    if (!samePointIdentity(path.points[index], path_.points[index]) ||
+        !samePointGeometry(path.points[index], path_.points[index])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 PathUpdateResult BladeExecutor::setPath(
     const InspectionPathSnapshot& path) {
   PathUpdateResult result = validatePath(path);
   if (!result.accepted) return result;
+  if (accepted_snapshot_seq_ == path.snapshot_seq) return result;
 
-  const bool had_active = have_active_logical_;
-  const ExecutionPathPoint old_active = active_logical_;
-  path_ = path;
-  have_path_ = true;
-
-  if (had_active) {
-    const auto found = std::find_if(
-        path_.points.begin(), path_.points.end(),
-        [&old_active](const ExecutionPathPoint& point) {
-          return point.point_index == old_active.point_index;
-        });
-    if (found == path_.points.end()) {
-      have_active_logical_ = false;
-      have_bridge_ = false;
-      clearArrival();
-    } else {
-      const bool geometry_changed =
-          (found->flight_point - old_active.flight_point).norm() > kEpsilon ||
-          (found->observation_point - old_active.observation_point).norm() >
-              kEpsilon;
-      active_logical_ = *found;
-      if (geometry_changed) {
-        // The unfinished suffix may move. Re-dispatch the same real identity
-        // through the normal jump/bridge gate instead of silently commanding
-        // the rewritten geometry.
-        have_active_logical_ = false;
-        have_bridge_ = false;
-        clearArrival();
-      }
+  std::set<std::int32_t> newly_released;
+  for (const ExecutionPathPoint& point : path.points) {
+    if (released_points_.count(point.point_index) == 0U) {
+      newly_released.insert(point.point_index);
     }
   }
+  if (path.geometry_realigned) {
+    realigned_unreleased_indices_.insert(newly_released.begin(),
+                                         newly_released.end());
+  }
+  for (const ExecutionPathPoint& point : path.points) {
+    released_points_.emplace(point.point_index, point);
+  }
+  path_ = path;
+  have_path_ = true;
+  accepted_snapshot_seq_ = path.snapshot_seq;
 
   if (state_ == ExecutionState::WAIT_PATH ||
       state_ == ExecutionState::WAIT_FOR_EXTENSION) {
@@ -291,7 +355,10 @@ bool BladeExecutor::activateNext() {
     const double jump = delta.norm();
     if (jump > config_.max_target_jump) {
       const bool entry_point = active_logical_.point_index <= 1;
-      if (!entry_point || jump > config_.max_entry_reconnect_distance) {
+      const bool explicit_realignment_splice =
+          realigned_unreleased_indices_.count(active_logical_.point_index) != 0U;
+      if ((!entry_point && !explicit_realignment_splice) ||
+          (entry_point && jump > config_.max_entry_reconnect_distance)) {
         setFault("next logical target jump is not reconnectable");
         return true;
       }

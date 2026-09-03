@@ -27,6 +27,8 @@
 #include <visualization_msgs/MarkerArray.h>
 #include <wtb_perception/blade/blade_geometry_ros.hpp>
 
+#include "wtb_planning/blade_executor_ros.hpp"
+
 namespace wtb_planning {
 namespace {
 
@@ -171,6 +173,8 @@ class BladePathPlannerNode {
     current_blade_subscriber_ = node_.subscribe(
         current_blade_topic_, 1, &BladePathPlannerNode::currentBladeCallback,
         this);
+    mission_subscriber_ = node_.subscribe(
+        mission_status_topic_, 1, &BladePathPlannerNode::missionCallback, this);
     timer_ = node_.createTimer(ros::Duration(1.0 / publish_rate_),
                                &BladePathPlannerNode::timerCallback, this);
     ROS_INFO("[SNAKE_PATH_CXX] ready bbox=%s cloud=%s request=%s active=%s executed=%s output=%s",
@@ -206,6 +210,9 @@ class BladePathPlannerNode {
     private_node_.param<std::string>("current_blade_topic",
                                      current_blade_topic_,
                                      "/wtb/blade_inspection/current_blade_id");
+    private_node_.param<std::string>("mission_status_topic",
+                                     mission_status_topic_,
+                                     "/wtb/mission/status");
 
     private_node_.param("path_point_spacing", planner_config_.path_spacing,
                         0.50);
@@ -350,6 +357,21 @@ class BladePathPlannerNode {
     requested_path_id_ = requestedForState(master_state_);
   }
 
+  void missionCallback(const wtb_interfaces::MissionStatus::ConstPtr& message) {
+    MissionAuthorityConversion conversion;
+    std::string error;
+    if (!toExecutionAuthority(*message, &conversion, &error)) {
+      ROS_WARN_THROTTLE(2.0, "[SNAKE_PATH_CXX] mission authority rejected: %s",
+                        error.c_str());
+      return;
+    }
+    execution_authority_ = conversion.authority;
+    have_execution_authority_ = execution_authority_.valid &&
+        !execution_authority_.fault &&
+        execution_authority_.mission_state == "BLADE_INSPECTION" &&
+        !execution_authority_.requested_path_id.empty();
+  }
+
   void transitionStartCallback(
       const geometry_msgs::PointStamped::ConstPtr& message) {
     const Eigen::Vector3d start(message->point.x, message->point.y,
@@ -420,6 +442,7 @@ class BladePathPlannerNode {
               "return_to_hub_front"}};
           for (const char* path_id : downstream) display_paths_.erase(path_id);
           has_last_signature_ = false;
+          pending_geometry_realignment_ = true;
           ROS_WARN("[SNAKE_PATH_CXX] accept yellow geometry realignment: %.2fdeg",
                    angle_deg);
         }
@@ -555,7 +578,9 @@ class BladePathPlannerNode {
   }
 
   void timerCallback(const ros::TimerEvent&) {
-    if (!has_bbox_ || requested_path_id_.empty() ||
+    if (!have_execution_authority_ || !has_bbox_ || requested_path_id_.empty() ||
+        execution_authority_.requested_path_id != requested_path_id_ ||
+        execution_authority_.current_blade_id != active_blade_id_ ||
         blade_cloud_.size() < planner_config_.min_section_points) {
       return;
     }
@@ -578,20 +603,19 @@ class BladePathPlannerNode {
       return;
     }
     display_paths_[result.path.path_id] = result.path;
-    const auto signature = currentSignature(result.path);
-    if (!has_last_signature_ || signature_path_id_ != result.path.path_id ||
-        signature != last_signature_) {
-      ++path_version_;
-      signature_path_id_ = result.path.path_id;
-      last_signature_ = signature;
-      has_last_signature_ = true;
-    }
+    ++path_version_;
+    ++snapshot_seq_;
     fans_move::InspectionPathArray message;
     message.header = bbox_.header;
+    message.execution_epoch = execution_authority_.epoch;
+    message.blade_id = execution_authority_.current_blade_id;
     message.path_version = path_version_;
+    message.snapshot_seq = snapshot_seq_;
+    message.geometry_realigned = pending_geometry_realignment_;
     message.bbox_stable = bbox_.stable;
     message.paths.push_back(toRosPath(result.path));
     paths_publisher_.publish(message);
+    pending_geometry_realignment_ = false;
     if (result.path.path_id == "yellow" && !result.path.points.empty()) {
       geometry_msgs::PointStamped approach;
       approach.header = bbox_.header;
@@ -614,6 +638,7 @@ class BladePathPlannerNode {
   ros::Subscriber transition_start_subscriber_;
   ros::Subscriber fsm_state_subscriber_;
   ros::Subscriber current_blade_subscriber_;
+  ros::Subscriber mission_subscriber_;
   ros::Timer timer_;
 
   BladePathPlannerConfig planner_config_;
@@ -632,7 +657,11 @@ class BladePathPlannerNode {
   int master_blade_id_ = 0;
   int active_blade_id_ = 0;
   std::map<std::string, InspectionPath> display_paths_;
-  std::uint32_t path_version_ = 0U;
+  ExecutionAuthority execution_authority_;
+  bool have_execution_authority_ = false;
+  std::uint64_t path_version_ = 0U;
+  std::uint64_t snapshot_seq_ = 0U;
+  bool pending_geometry_realignment_ = false;
   bool has_last_signature_ = false;
   std::string signature_path_id_;
   std::vector<long long> last_signature_;
@@ -650,6 +679,7 @@ class BladePathPlannerNode {
   std::string transition_start_topic_;
   std::string fsm_state_topic_;
   std::string current_blade_topic_;
+  std::string mission_status_topic_;
 };
 
 }  // namespace wtb_planning

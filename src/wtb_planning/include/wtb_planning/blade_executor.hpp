@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,12 @@ struct InspectionPathSnapshot {
   std::string path_id;
   std::string face_id;
   bool finalized = false;
+  std::uint64_t authority_epoch = 0U;
+  int blade_id = 0;
+  std::uint64_t path_version = 0U;
+  std::uint64_t snapshot_seq = 0U;
+  bool geometry_realigned = false;
+  // BBox/data time is diagnostic metadata, never a snapshot ordering key.
   ExecutionTime stamp = 0.0;
   std::vector<ExecutionPathPoint> points;
 };
@@ -165,6 +172,7 @@ class BladeExecutor {
   bool executionAuthorized() const;
   void clearAuthorityExecution();
   PathUpdateResult validatePath(const InspectionPathSnapshot& path) const;
+  bool snapshotPayloadMatches(const InspectionPathSnapshot& path) const;
   bool activateNext();
   void clearArrival();
   bool hasReleasedSuccessor() const;
@@ -193,6 +201,9 @@ class BladeExecutor {
   ExecutionState state_ = ExecutionState::HOLD;
   std::map<std::string, std::int32_t> completed_indices_;
   std::map<std::int32_t, ExecutionPathPoint> completed_points_;
+  std::map<std::int32_t, ExecutionPathPoint> released_points_;
+  std::set<std::int32_t> realigned_unreleased_indices_;
+  std::uint64_t accepted_snapshot_seq_ = 0U;
   bool have_active_logical_ = false;
   ExecutionPathPoint active_logical_;
   bool have_bridge_ = false;
