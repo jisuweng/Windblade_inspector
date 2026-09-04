@@ -1,0 +1,42 @@
+<launch>
+  <!--
+    Shared current inspection runtime.  Sensor and vehicle inputs remain owned
+    by the selected sim or real entry; subsystem launch/config ownership stays
+    with each subsystem package.
+  -->
+  <arg name="use_rviz" default="false"/>
+
+  <include file="$(find livox_to_pointcloud2)/launch/livox_to_pointcloud2.launch"/>
+
+  <include file="$(find wtb_pointcloud_mapping)/launch/wtb_inspection.launch">
+    <arg name="use_rviz" value="$(arg use_rviz)"/>
+  </include>
+
+  <include file="$(find wtb_control)/launch/controller.launch"/>
+
+  <!-- These current production nodes do not yet have subsystem launch files. -->
+  <node pkg="wtb_perception"
+        type="tower_profile_node"
+        name="automatic_tower_profile_filter"
+        output="screen"/>
+
+  <node pkg="wtb_perception"
+        type="front_geometry_node"
+        name="front_geometry_climb_stop"
+        output="screen"/>
+
+  <node pkg="wtb_perception"
+        type="blade_bbox_node"
+        name="blade_bbox_node"
+        output="screen"/>
+
+  <node pkg="wtb_planning"
+        type="blade_path_planner_node"
+        name="blade_path_planner_node"
+        output="screen"/>
+
+  <node pkg="wtb_planning"
+        type="blade_executor_node"
+        name="blade_executor_node"
+        output="screen"/>
+</launch>
