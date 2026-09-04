@@ -51,7 +51,7 @@ add_executable(safety_node
   src/safety_node.cpp
   src/safety_monitor.cpp
   src/safety_requirements.cpp
-  src/mission_fsm.cpp
+  src/mission_status_wire.cpp
 )
 target_link_libraries(safety_node ${catkin_LIBRARIES})
 add_dependencies(safety_node ${catkin_EXPORTED_TARGETS})
@@ -127,7 +127,6 @@ if(CATKIN_ENABLE_TESTING)
     test/test_safety_monitor.cpp
     src/safety_monitor.cpp
     src/safety_requirements.cpp
-    src/mission_fsm.cpp
   )
   if(TARGET test_safety_monitor)
     target_link_libraries(test_safety_monitor ${catkin_LIBRARIES})
