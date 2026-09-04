@@ -147,7 +147,6 @@ record_topics:
   - /wtb/blade_inspection/geometry_converged
   - /wtb/blade_inspection/geometry_converged_identity
   - /wtb/blade_inspection/alignment_complete
-  - /wtb/blade_inspection/stage_complete
   - /wtb/blade_inspection/state
   - /wtb/blade_inspection/progress
   - /blade_px4_controller/status
