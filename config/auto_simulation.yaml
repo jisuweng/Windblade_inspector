@@ -72,6 +72,8 @@ processes:
       command: [rosrun, wtb_perception, front_geometry_node]
     - name: hub_refine
       command: [rosrun, wtb_perception, hub_refine_node]
+    - name: blade_rest_angle_estimator
+      command: [rosrun, wtb_perception, blade_rest_angle_node]
 
   blade_algorithms:
     # Python BBox executor is REFERENCE_ONLY; the Python PX4 point controller
