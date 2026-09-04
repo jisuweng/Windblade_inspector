@@ -47,6 +47,15 @@ add_executable(inspection_mission_fsm_node
 target_link_libraries(inspection_mission_fsm_node ${catkin_LIBRARIES})
 add_dependencies(inspection_mission_fsm_node ${catkin_EXPORTED_TARGETS})
 
+add_executable(safety_node
+  src/safety_node.cpp
+  src/safety_monitor.cpp
+  src/safety_requirements.cpp
+  src/mission_fsm.cpp
+)
+target_link_libraries(safety_node ${catkin_LIBRARIES})
+add_dependencies(safety_node ${catkin_EXPORTED_TARGETS})
+
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_control_math test/test_control_math.cpp)
   if(TARGET test_control_math)
@@ -113,11 +122,23 @@ if(CATKIN_ENABLE_TESTING)
     target_link_libraries(test_mission_status_wire ${catkin_LIBRARIES})
     add_dependencies(test_mission_status_wire ${catkin_EXPORTED_TARGETS})
   endif()
+
+  catkin_add_gtest(test_safety_monitor
+    test/test_safety_monitor.cpp
+    src/safety_monitor.cpp
+    src/safety_requirements.cpp
+    src/mission_fsm.cpp
+  )
+  if(TARGET test_safety_monitor)
+    target_link_libraries(test_safety_monitor ${catkin_LIBRARIES})
+    add_dependencies(test_safety_monitor ${catkin_EXPORTED_TARGETS})
+  endif()
 endif()
 
 install(TARGETS
   controller_node
   inspection_mission_fsm_node
+  safety_node
   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 install(DIRECTORY include/${PROJECT_NAME}/

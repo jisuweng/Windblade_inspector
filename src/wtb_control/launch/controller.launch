@@ -14,4 +14,10 @@
         name="controller_node"
         output="screen"
         required="true"/>
+
+  <node pkg="wtb_control"
+        type="safety_node"
+        name="safety_node"
+        output="screen"
+        required="true"/>
 </launch>
