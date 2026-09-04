@@ -38,6 +38,7 @@ struct SafetyMonitorConfig {
   double cloud_timeout_s{0.0};
   double controller_timeout_s{0.0};
   double hub_target_timeout_s{0.0};
+  double hub_target_grace_s{0.0};
   double blade_target_timeout_s{0.0};
   bool production_requires_mavros{false};
   bool production_requires_offboard{false};

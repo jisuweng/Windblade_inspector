@@ -12,6 +12,7 @@ wc::SafetyMonitorConfig config() {
   value.cloud_timeout_s = 1.0;
   value.controller_timeout_s = 1.0;
   value.hub_target_timeout_s = 1.0;
+  value.hub_target_grace_s = 0.5;
   value.blade_target_timeout_s = 3.0;
   value.production_requires_mavros = true;
   value.production_requires_offboard = true;
@@ -93,7 +94,10 @@ TEST(SafetyMonitor, ExactFreshnessBoundaryIsHealthyAndCrossingIsStale) {
 TEST(SafetyMonitor, RequiredCloudStaleButIrrelevantCloudIgnored) {
   wc::SafetyInputs inputs = towerInputs();
   inputs.current_cloud_world.received_s = 8.9;
-  EXPECT_NE(wc::SafetyMonitor(config()).evaluate(inputs).reason_mask & wc::CLOUD_TIMEOUT, 0u);
+  const wc::SafetyEvaluation stale =
+      wc::SafetyMonitor(config()).evaluate(inputs);
+  EXPECT_NE(stale.reason_mask & wc::CLOUD_TIMEOUT, 0u);
+  EXPECT_EQ(stale.level, wc::SafetyLevel::DEGRADED);
   inputs.mission_state = wc::MissionState::FINISHED;
   EXPECT_EQ(wc::SafetyMonitor(config()).evaluate(inputs).reason_mask & wc::CLOUD_TIMEOUT, 0u);
 }
@@ -109,6 +113,19 @@ TEST(SafetyMonitor, HubAndBladeTargetsMustBeCurrentAuthority) {
   blade.blade_target.authority_epoch = blade.authority_epoch;
   blade.blade_target.authority_state = "BLADE_RED";
   EXPECT_NE(wc::SafetyMonitor(config()).evaluate(blade).reason_mask & wc::TARGET_INVALID, 0u);
+}
+
+TEST(SafetyMonitor, HubAuthorityGraceSuppressesOnlyUnsettledEpoch) {
+  wc::SafetyInputs inputs = hubInputs();
+  inputs.hub_target.valid = false;
+  inputs.authority_entered_s = 9.501;
+  EXPECT_EQ(wc::SafetyMonitor(config()).evaluate(inputs).reason_mask &
+                wc::TARGET_INVALID,
+            0u);
+  inputs.authority_entered_s = 9.5;
+  EXPECT_NE(wc::SafetyMonitor(config()).evaluate(inputs).reason_mask &
+                wc::TARGET_INVALID,
+            0u);
 }
 
 TEST(SafetyMonitor, TargetAbsentOutsideRequiredPhaseIsIgnored) {

@@ -103,6 +103,8 @@ class SafetyNode {
                       controller_stale_timeout) ||
         !nh_.getParam("inspection_mission_fsm_node/stale_timeout",
                       mission_stale_timeout) ||
+        !nh_.getParam("inspection_mission_fsm_node/reference_epoch_grace",
+                      config.hub_target_grace_s) ||
         !nh_.getParam("controller_node/blade_points_timeout",
                       config.blade_target_timeout_s) ||
         !nh_.getParam("controller_node/require_mavros",
@@ -113,6 +115,7 @@ class SafetyNode {
           "missing production freshness or mode-requirement parameter");
     }
     if (controller_stale_timeout <= 0.0 || mission_stale_timeout <= 0.0 ||
+        config.hub_target_grace_s < 0.0 ||
         config.blade_target_timeout_s <= 0.0) {
       throw std::runtime_error("invalid production freshness parameter");
     }

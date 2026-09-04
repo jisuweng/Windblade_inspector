@@ -13,6 +13,9 @@ SafetyLevel severityFor(const std::uint32_t reason) {
   if (reason == CONTROLLER_STALE) {
     return SafetyLevel::ABORT_REQUIRED;
   }
+  if (reason == CLOUD_TIMEOUT) {
+    return SafetyLevel::DEGRADED;
+  }
   return SafetyLevel::HOLD_REQUIRED;
 }
 
@@ -101,9 +104,14 @@ SafetyEvaluation SafetyMonitor::evaluate(const SafetyInputs& inputs) const {
 
   bool target_valid = true;
   if (requirements.target == RequiredTarget::HUB_CONTROL_REFERENCE) {
-    target_valid = targetMatchesAuthority(inputs.hub_target, inputs) &&
-                   fresh(inputs.hub_target, inputs.now_s,
-                         config_.hub_target_timeout_s, true);
+    const double authority_age = inputs.now_s - inputs.authority_entered_s;
+    const bool authority_settled =
+        std::isfinite(authority_age) &&
+        authority_age >= config_.hub_target_grace_s;
+    target_valid = !authority_settled ||
+                   (targetMatchesAuthority(inputs.hub_target, inputs) &&
+                    fresh(inputs.hub_target, inputs.now_s,
+                          config_.hub_target_timeout_s, true));
   } else if (requirements.target ==
              RequiredTarget::BLADE_ACTIVE_POINT_PAIR) {
     target_valid = targetMatchesAuthority(inputs.blade_target, inputs) &&
