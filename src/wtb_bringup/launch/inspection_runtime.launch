@@ -25,6 +25,12 @@
         name="front_geometry_climb_stop"
         output="screen"/>
 
+  <include file="$(find wtb_perception)/launch/rotor_geometry_pipeline.launch">
+    <arg name="use_front_geometry" value="false"/>
+    <arg name="use_fermat_refinement" value="true"/>
+    <arg name="use_rest_angle" value="false"/>
+  </include>
+
   <node pkg="wtb_perception"
         type="blade_bbox_node"
         name="blade_bbox_node"
