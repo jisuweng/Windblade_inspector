@@ -231,10 +231,13 @@ MissionFsm::SafetyResult MissionFsm::evaluateSafety(
 
 void MissionFsm::updateHub(const MissionContext& context,
                            MissionUpdateResult* result) {
-  if (context.hub_alignment_complete &&
-      context.hub_reached_current_target) {
+  // HubRefine clears its final execution target as part of publishing its
+  // terminal result.  That result is produced only after the manager accepts
+  // the matching final-target acknowledgement, so it is the authoritative
+  // completion signal rather than a condition on the now-cleared reference.
+  if (context.hub_alignment_complete) {
     transitHub(HubState::COMPLETE, context.now,
-               "final hub target reached and alignment complete");
+               "hub refinement completed");
     return;
   }
 

@@ -27,7 +27,7 @@ void reachTower(wc::MissionFsm* fsm, double* seconds) {
   fsm->update(context);
 }
 
-void reachBladeWait(wc::MissionFsm* fsm, double* seconds) {
+void reachHubHold(wc::MissionFsm* fsm, double* seconds) {
   reachTower(fsm, seconds);
 
   wc::MissionContext context;
@@ -37,8 +37,22 @@ void reachBladeWait(wc::MissionFsm* fsm, double* seconds) {
 
   context = wc::MissionContext();
   context.now = timeAt((*seconds += 0.1));
-  context.hub_alignment_complete = true;
+  context.hub_reference_valid = true;
+  fsm->update(context);
+
+  context = wc::MissionContext();
+  context.now = timeAt((*seconds += 0.1));
+  context.hub_reference_valid = true;
   context.hub_reached_current_target = true;
+  fsm->update(context);
+}
+
+void reachBladeWait(wc::MissionFsm* fsm, double* seconds) {
+  reachHubHold(fsm, seconds);
+
+  wc::MissionContext context;
+  context.now = timeAt((*seconds += 0.1));
+  context.hub_alignment_complete = true;
   fsm->update(context);
 }
 
@@ -131,6 +145,53 @@ TEST(MissionFsm, MapsHubSubstatesToLegacyContract) {
             wc::MissionState::BLADE_INSPECTION);
   EXPECT_EQ(fsm.snapshot().blade_state, wc::BladeState::WAIT_READY);
   EXPECT_EQ(fsm.snapshot().compatibility_state, "BLADE_WAIT_READY");
+}
+
+TEST(MissionFsm, PreservesHubReferenceExpiryBeforeTerminalCompletion) {
+  wc::MissionFsm fsm;
+  double seconds = 25.0;
+  fsm.reset(3, timeAt(seconds));
+  reachHubHold(&fsm, &seconds);
+  EXPECT_EQ(fsm.snapshot().mission_state, wc::MissionState::HUB_PROCESS);
+  EXPECT_EQ(fsm.snapshot().hub_state, wc::HubState::HOLD_AND_REFINE);
+
+  wc::MissionContext context;
+  context.now = timeAt((seconds += 0.1));
+  context.hub_reference_epoch_settled = true;
+  fsm.update(context);
+
+  EXPECT_EQ(fsm.snapshot().mission_state, wc::MissionState::HUB_PROCESS);
+  EXPECT_EQ(fsm.snapshot().hub_state, wc::HubState::WAIT_GEOMETRY);
+}
+
+TEST(MissionFsm, ConsumesTerminalHubCompletionBeforeReferenceExpiry) {
+  wc::MissionFsm fsm;
+  double seconds = 30.0;
+  fsm.reset(3, timeAt(seconds));
+  reachHubHold(&fsm, &seconds);
+  EXPECT_EQ(fsm.snapshot().hub_state, wc::HubState::HOLD_AND_REFINE);
+
+  // HubRefine validates the final target acknowledgement before publishing
+  // terminal success, then clears that temporary target identity.
+  wc::MissionContext context;
+  context.now = timeAt((seconds += 0.1));
+  context.hub_alignment_complete = true;
+  fsm.update(context);
+
+  EXPECT_EQ(fsm.snapshot().mission_state,
+            wc::MissionState::BLADE_INSPECTION);
+  EXPECT_EQ(fsm.snapshot().blade_state, wc::BladeState::WAIT_READY);
+
+  context = wc::MissionContext();
+  context.now = timeAt((seconds += 0.1));
+  context.hub_alignment_complete = true;
+  context.hub_reference_epoch_settled = true;
+  const wc::MissionUpdateResult result = fsm.update(context);
+
+  EXPECT_FALSE(result.hierarchy_changed);
+  EXPECT_EQ(fsm.snapshot().mission_state,
+            wc::MissionState::BLADE_INSPECTION);
+  EXPECT_EQ(fsm.snapshot().hub_state, wc::HubState::INACTIVE);
 }
 
 TEST(MissionFsm, KeepsBladeSegmentsBelowBladeMission) {
