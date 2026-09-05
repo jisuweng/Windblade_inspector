@@ -121,13 +121,12 @@ Mission 决定做什么；Control 决定如何执行当前参考。`wtb_control/
 | `/wtb/tower_profile/reference` | `geometry_msgs/PointStamped` | tower_profile_node | Control | x/y 塔心，z 承载当前高度半径 |
 | `/wtb/tower_profile/axis_reference` | `geometry_msgs/PointStamped` | tower_profile_node | blade_rest_angle_node、blade_bbox_node | 塔轴参考 |
 | `/wtb/tower_profile/axis_reference_identity` | `std_msgs/Header` | tower_profile_node | blade_rest_angle_node | 塔参考 generation / stamp / frame 身份 |
-| `/wtb/climb/stop` | `std_msgs/Bool` | front_geometry_node | Mission、hub_refine_node | STOP 锁存交接 |
-| `/wtb/climb/stop_at_position` | `std_msgs/Bool` | front_geometry_node | tower_profile_node | 停机位置事件 |
+| `/wtb/climb/stop` | `std_msgs/Bool` | front_geometry_node | Mission、hub_refine_node、tower_profile_node | STOP 锁存交接 |
 | `/wtb/front_geometry_stop/hub` | `geometry_msgs/PointStamped` | front_geometry_node | tower_profile_node | 前方 hub 观测 |
 | `/rotor_normal` | `geometry_msgs/Vector3Stamped` | front_geometry_node | hub_refine_node | coarse 转子法向 |
 | `/rotor_plane_point` | `geometry_msgs/PointStamped` | front_geometry_node | hub_refine_node | coarse 平面点 |
 | `/wtb/blade_inspection/coarse_geometry_ready` | `std_msgs/Bool` | front_geometry_node | hub_refine_node | coarse 几何交接 |
-| `/hub_center`、`/fermat_hub` | `geometry_msgs/PointStamped` | hub_refine_node | 前者：rest-angle、BBox、Mission；后者：外部观测 | 精化 hub |
+| `/hub_center` | `geometry_msgs/PointStamped` | hub_refine_node | rest-angle、BBox、Mission | 精化 hub |
 | `/blade_direction`、`/bri_points` | `geometry_msgs/PoseArray` | hub_refine_node | BBox、Mission；direction 另供 rest-angle | 叶片方向与 BRI 几何 |
 | `/wtb/blade_inspection/oriented_rotor_normal` | `geometry_msgs/Vector3Stamped` | hub_refine_node | rest-angle、BBox、Mission | 定向转子法向 |
 | `/wtb/blade_inspection/target_pose` | `geometry_msgs/PoseStamped` | hub_refine_node | Control | Hub 参考目标，不是车辆命令 |

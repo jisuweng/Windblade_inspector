@@ -26,7 +26,6 @@ TOPICS = (
     "/wtb/climb/fsm_state",
     "/wtb/climb/stop",
     "/wtb/front_geometry_stop",
-    "/wtb/front_geometry_stop/confirmed",
     "/wtb/blade_inspection/target_identity",
     "/wtb/blade_inspection/target_reached_id",
     "/wtb/blade_inspection/geometry_converged",
@@ -70,7 +69,6 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
     path = os.path.abspath(path)
     status_rows = []
     stop_rows = []
-    confirmed_rows = []
     odometry = []
     raw_cloud = []
     filtered_cloud = []
@@ -101,8 +99,6 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
                     status_rows.append((stamp, {"reason": "invalid_status_json"}))
             elif topic == "/wtb/climb/stop":
                 stop_rows.append((stamp, bool(message.data)))
-            elif topic == "/wtb/front_geometry_stop/confirmed":
-                confirmed_rows.append((stamp, bool(message.data)))
             elif topic == "/wtb/odom":
                 odometry.append((
                     stamp,
@@ -154,7 +150,7 @@ def analyze_bag(path, target_angle=None, success_mode="stop_and_hold"):
         status_rows, lambda value: bool(value.get("candidate", False)))
     status_confirm_time = first_time(
         status_rows, lambda value: bool(value.get("geometry_confirmed", False)))
-    topic_confirm_time = first_time(confirmed_rows, bool)
+    topic_confirm_time = first_time(stop_rows, bool)
     confirm_time = (status_confirm_time if status_confirm_time is not None
                     else topic_confirm_time)
     status_stop_time = first_time(

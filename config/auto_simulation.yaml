@@ -137,7 +137,6 @@ record_topics:
   - /blade_inspection/active_speed
   - /wtb/front_geometry_stop
   - /wtb/front_geometry_stop/candidate
-  - /wtb/front_geometry_stop/confirmed
   - /wtb/front_geometry_stop/hub
   - /wtb/front_geometry_stop/normal
   - /rotor_normal
@@ -156,7 +155,6 @@ record_topics:
   - /blade_px4_controller/status
   - /blade_px4_controller/fault
   - /wtb/blade_inspection/oriented_rotor_normal
-  - /fermat_hub
   - /hub_center
   - /blade_direction
   - /bri_points

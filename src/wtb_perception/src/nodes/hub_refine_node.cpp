@@ -55,8 +55,6 @@ class HubRefineNode {
         manager_(loadManagerConfig()) {
     loadRuntimeConfig();
 
-    hub_pub_ = node_.advertise<geometry_msgs::PointStamped>(
-        "/fermat_hub", 1, true);
     hub_center_pub_ = node_.advertise<geometry_msgs::PointStamped>(
         "/hub_center", 1, true);
     direction_pub_ = node_.advertise<geometry_msgs::PoseArray>(
@@ -537,7 +535,6 @@ class HubRefineNode {
     geometry_msgs::PointStamped hub;
     hub.header = header;
     hub.point = pointMessage(result.fermat_hub);
-    hub_pub_.publish(hub);
     hub_center_pub_.publish(hub);
 
     geometry_msgs::PoseArray directions;
@@ -696,7 +693,7 @@ class HubRefineNode {
   ros::Subscriber occupancy_sub_, blade_cloud_sub_, normal_sub_, plane_sub_;
   ros::Subscriber odometry_sub_;
   ros::Subscriber stop_sub_, coarse_ready_sub_, target_reached_sub_;
-  ros::Publisher hub_pub_, hub_center_pub_, direction_pub_, bri_pub_;
+  ros::Publisher hub_center_pub_, direction_pub_, bri_pub_;
   ros::Publisher marker_pub_, target_pub_, target_identity_pub_;
   ros::Publisher target_ready_pub_, phase_pub_, converged_pub_;
   ros::Publisher converged_identity_pub_, alignment_complete_pub_;

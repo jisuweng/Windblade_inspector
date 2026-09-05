@@ -58,8 +58,6 @@ class FrontGeometryNode {
                         std::string("/wtb/climb/fsm_state"));
     private_node_.param("stop_topic", stop_topic_,
                         std::string("/wtb/climb/stop"));
-    private_node_.param("stop_position_topic", stop_position_topic_,
-                        std::string("/wtb/climb/stop_at_position"));
     private_node_.param("status_topic", status_topic_,
                         std::string("/wtb/front_geometry_stop"));
     private_node_.param("input_timeout_s", input_timeout_s_, 1.0);
@@ -68,12 +66,8 @@ class FrontGeometryNode {
     rate_hz_ = std::max(1.0, rate_hz_);
 
     stop_pub_ = node_.advertise<std_msgs::Bool>(stop_topic_, 1, true);
-    stop_position_pub_ =
-        node_.advertise<std_msgs::Bool>(stop_position_topic_, 1, true);
     candidate_pub_ =
         node_.advertise<std_msgs::Bool>(status_topic_ + "/candidate", 1);
-    confirmed_pub_ =
-        node_.advertise<std_msgs::Bool>(status_topic_ + "/confirmed", 1, true);
     hub_pub_ = node_.advertise<geometry_msgs::PointStamped>(
         status_topic_ + "/hub", 1);
     normal_pub_ = node_.advertise<geometry_msgs::Vector3Stamped>(
@@ -98,8 +92,6 @@ class FrontGeometryNode {
                                &FrontGeometryNode::timerCallback, this);
 
     publishBool(stop_pub_, false);
-    publishBool(stop_position_pub_, false);
-    publishBool(confirmed_pub_, false);
     publishBool(coarse_ready_pub_, false);
     visualization_msgs::MarkerArray clear;
     visualization_msgs::Marker marker;
@@ -442,8 +434,6 @@ class FrontGeometryNode {
     if (triggered) {
       publishConfirmedGeometry(observation.stamp_s);
       publishBool(stop_pub_, true);
-      publishBool(stop_position_pub_, true);
-      publishBool(confirmed_pub_, true);
     }
     publishMarkers(observation, position);
     publishStatus(triggered ? "STOP_LATCHED" :
@@ -466,10 +456,10 @@ class FrontGeometryNode {
   bool fsm_received_{false};
   double last_processed_stamp_{-std::numeric_limits<double>::infinity()};
   std::string frame_id_, cloud_topic_, odometry_topic_, fsm_topic_;
-  std::string stop_topic_, stop_position_topic_, status_topic_;
+  std::string stop_topic_, status_topic_;
   double input_timeout_s_{1.0};
   double rate_hz_{10.0};
-  ros::Publisher stop_pub_, stop_position_pub_, candidate_pub_, confirmed_pub_;
+  ros::Publisher stop_pub_, candidate_pub_;
   ros::Publisher hub_pub_, normal_pub_, status_pub_, marker_pub_;
   ros::Publisher rotor_normal_pub_, rotor_plane_pub_, coarse_ready_pub_;
   ros::Subscriber cloud_sub_, odometry_sub_, fsm_sub_;

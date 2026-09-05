@@ -89,8 +89,8 @@
 |---|---|
 | Tower model | `/wtb/tower_profile/status`、`ready`、`reference`、`axis_reference`、`axis_reference_identity`、markers |
 | Point cloud | `/wtb/current_cloud_world`、`/wtb/cloud_without_tower`、`/wtb/removed_tower_cloud`、`/wtb/occupied_cloud` |
-| Climb stop | `/wtb/front_geometry_stop{,/candidate,/confirmed,/hub,/normal}`、`/wtb/climb/stop`、`stop_at_position` |
-| Rotor geometry | `/rotor_normal`、`/rotor_plane_point`、`/fermat_hub`、`/hub_center`、`/blade_direction`、`/bri_points`、`oriented_rotor_normal`、`/rest_angle` |
+| Climb stop | `/wtb/front_geometry_stop{,/candidate,/hub,/normal}`、`/wtb/climb/stop` |
+| Rotor geometry | `/rotor_normal`、`/rotor_plane_point`、`/hub_center`、`/blade_direction`、`/bri_points`、`oriented_rotor_normal`、`/rest_angle` |
 | Mission | `/wtb/climb/fsm_state`、`current_blade_id`、`phase`、`target_*`、`geometry_converged*`、`alignment_complete`、`stage_complete`、`fault` |
 | BBox/path | `/blade_bbox/state`、`/blade_points`、`/blade_inspection/paths`、`requested_path`、`active_point`、`active_point_pair` |
 | Executor | `/blade_inspection/state`、`progress`、active flight/control/observation point、desired yaw、active speed |

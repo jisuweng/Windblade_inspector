@@ -34,16 +34,15 @@ Gazebo Livox
 /wtb/cloud_without_tower + /wtb/odom + [E] Mission=TOWER_CLIMB
   └─ front_geometry_climb_stop
        ├─ [E] /wtb/climb/stop
-       ├─ [E] /wtb/climb/stop_at_position
        ├─ [D] /rotor_normal + /rotor_plane_point
        ├─ [E] /wtb/blade_inspection/coarse_geometry_ready
-       └─ [V] candidate/confirmed/hub/normal/status/markers
+       └─ [V] candidate/hub/normal/status/markers
 
 coarse geometry + /wtb/occupied_cloud + /wtb/odom + stop
   └─ FermatHubOptimizer（停机角估计进程内）
        ├─ [C/D] /wtb/blade_inspection/target_pose
        ├─ [E] target_identity + target_ready
-       ├─ [D] /fermat_hub + /hub_center + /blade_direction + /bri_points
+       ├─ [D] /hub_center + /blade_direction + /bri_points
        ├─ [E] geometry_converged + alignment_complete
        └─ [V] phase + visualization
              ^

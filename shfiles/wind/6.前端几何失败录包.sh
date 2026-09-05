@@ -63,7 +63,6 @@ record_front_geometry_failure() {
         /xtdrone/iris_0/cmd_vel_enu
         /wtb/front_geometry_stop
         /wtb/front_geometry_stop/candidate
-        /wtb/front_geometry_stop/confirmed
         /wtb/front_geometry_stop/hub
         /wtb/front_geometry_stop/normal
         /rotor_normal
@@ -78,7 +77,6 @@ record_front_geometry_failure() {
         /wtb/blade_inspection/geometry_converged_identity
         /wtb/blade_inspection/alignment_complete
         /wtb/blade_inspection/oriented_rotor_normal
-        /fermat_hub
         /hub_center
         /blade_direction
         /bri_points

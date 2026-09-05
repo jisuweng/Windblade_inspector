@@ -279,7 +279,7 @@ class TowerProfileNode {
         "axis_reference_identity_topic", axis_identity_topic_,
         std::string("/wtb/tower_profile/axis_reference_identity"));
     private_node_.param("stop_position_topic", stop_topic_,
-                        std::string("/wtb/climb/stop_at_position"));
+                        std::string("/wtb/climb/stop"));
     private_node_.param("hub_position_topic", hub_topic_,
                         std::string("/wtb/front_geometry_stop/hub"));
     private_node_.param("publish_rate", publish_rate_, 0.0);

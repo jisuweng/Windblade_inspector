@@ -42,7 +42,7 @@
 |---|---|---|---|---|
 | `/wtb/current_cloud_world` | `sensor_msgs/PointCloud2` / 1 | `cloud_cb` | 非空；须与 odom、模型 frame 一致，默认 `map` | 必须有效且单调；作为本次滤波及输出 stamp |
 | `/wtb/odom` | `nav_msgs/Odometry` / 5 | `odom_cb` | 非空；与模型一致 | 保存最新 odom；用 odom stamp 发布随高度变化的 reference |
-| `/wtb/climb/stop_at_position` | `std_msgs/Bool` / 1 | `stop_position_cb` | 无 frame | latched 业务事件，本消息无时间戳 |
+| `/wtb/climb/stop` | `std_msgs/Bool` / 1 | `stop_position_cb` | 无 frame | latched 业务事件，本消息无时间戳 |
 | `/wtb/front_geometry_stop/hub` | `geometry_msgs/PointStamped` / 1 | `hub_position_cb` | 与模型一致 | hub stamp 表示估计观测时间 |
 
 ### Publishers
@@ -89,9 +89,7 @@
 | Topic | Type / queue / latch | Frame | Timestamp semantics |
 |---|---|---|---|
 | `/wtb/climb/stop` | `Bool` / 1 / yes | 无 | 启动先发 false；确认后 true 并保持；无事件时间 |
-| `/wtb/climb/stop_at_position` | `Bool` / 1 / yes | 无 | 与 stop 同次确认 |
 | `/wtb/front_geometry_stop/candidate` | `Bool` / 1 / no | 无 | 每个已处理观测一条 |
-| `/wtb/front_geometry_stop/confirmed` | `Bool` / 1 / yes | 无 | 启动 false，触发 true |
 | `/wtb/front_geometry_stop/hub` | `PointStamped` / 1 / no | `map` | 候选观测的 cloud stamp |
 | `/wtb/front_geometry_stop/normal` | `Vector3Stamped` / 1 / no | `map` | 候选观测的 cloud stamp |
 | `/rotor_normal` | `Vector3Stamped` / 1 / yes | `map` | 确认观测 stamp |
@@ -133,7 +131,7 @@
 
 | Topic | Type / queue / latch | Frame / timestamp contract |
 |---|---|---|
-| `/fermat_hub`、`/hub_center` | `PointStamped` / 1 / yes | `map`；同一 geometry identity stamp |
+| `/hub_center` | `PointStamped` / 1 / yes | `map`；geometry identity stamp |
 | `/blade_direction`、`/bri_points` | `PoseArray` / 1 / yes | `map`；与 hub 同 stamp |
 | `/fermat_hub_visualization` | `MarkerArray` / 1 / yes | `map`；调试可视化 |
 | `/wtb/blade_inspection/target_pose` | `PoseStamped` / 1 / no | target 创建时生成严格递增 stamp；5 Hz heartbeat 重发同一业务目标，不改变 identity |
