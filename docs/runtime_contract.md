@@ -6,8 +6,10 @@
 
 - 任务编排：`config/auto_simulation.yaml`。
 - 仿真入口：`wind_farm_realistic_pitched_90.launch`。
-- 点云裁剪：`livox_to_pointcloud2.launch`，生产参数来自 `wtb_inspection/config/inspection.yaml`。
-- Mapping：`wtb_pointcloud_mapping/launch/wtb_inspection.launch`，生产参数来自 `wtb_inspection/config/inspection.yaml`。
+- 常规巡检调参入口：`wtb_inspection/config/inspection.yaml`；高频调参与高级调参在文件内分区。
+- 外部原始输入绑定：`wtb_inspection/launch/inspection.launch` 持有 odom、LiDAR、车辆位姿与车辆状态四个逻辑输入。
+- 点云裁剪：`livox_to_pointcloud2.launch`，生产参数来自上述统一配置。
+- Mapping：`wtb_pointcloud_mapping/launch/wtb_inspection.launch`，生产参数来自上述统一配置。
 - 业务节点：下文九个 Python 节点。
 - 默认业务坐标系：`map`；`/wtb/odom` 是以首次 vision odometry 平移原点后的局部任务坐标。
 
