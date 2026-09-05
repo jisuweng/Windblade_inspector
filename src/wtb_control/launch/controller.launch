@@ -1,7 +1,7 @@
 <launch>
   <arg name="vehicle_pose_topic" default="vehicle_pose"/>
   <arg name="vehicle_state_topic" default="vehicle_state"/>
-  <arg name="config_file" default="$(find wtb_control)/config/controller.yaml"/>
+  <arg name="config_file"/>
   <arg name="load_config" default="true"/>
   <arg name="mission_output" default="screen"/>
   <arg name="controller_output" default="screen"/>

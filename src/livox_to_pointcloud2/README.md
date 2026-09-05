@@ -43,4 +43,5 @@ The Livox output preserves `CustomPoint` fields and message metadata.
 
 The production entry `wtb_inspection/launch/inspection.launch` binds both this
 node and the mapper to its `lidar_topic` argument (default `/livox/lidar`).
-The cropped output remains `/livox/lidar_filtered` in Livox CustomMsg format.
+Production values are owned by `wtb_inspection/config/inspection.yaml`; the
+cropped output remains `/livox/lidar_filtered` in Livox CustomMsg format.

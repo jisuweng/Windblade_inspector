@@ -7,8 +7,7 @@
   <arg name="node_output" default="screen" />
   <arg name="load_config" default="true" />
 
-  <arg name="mapping_config"
-       default="$(find wtb_pointcloud_mapping)/config/mapping.yaml" />
+  <arg name="mapping_config" />
   <arg name="rviz_config"
        default="$(find wtb_pointcloud_mapping)/../../rviz/wtb_inspection.rviz" />
 

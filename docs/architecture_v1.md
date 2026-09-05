@@ -182,15 +182,15 @@ Header 的业务 frame_id（stage / reference epoch）不能当几何坐标系�
 
 | 入口 | 当前组成 / 用途 |
 |---|---|
-| `roslaunch wtb_inspection inspection.launch` | 唯一巡检入口，支持 use_rviz；组合 Livox 裁剪、Mapping、`wtb_control/controller.launch`、tower_profile_node、front_geometry_node、HubRefine、blade_rest_angle_node、blade_bbox_node、blade_path_planner_node、blade_executor_node；仿真基础设施和实机驱动由外部提供 |
-| `src/wtb_control/launch/controller.launch` | 加载 `src/wtb_control/config/controller.yaml`，启动 inspection_mission_fsm_node、controller_node、safety_node |
+| `roslaunch wtb_inspection inspection.launch` | 唯一巡检入口，加载 `wtb_inspection/config/inspection.yaml`，支持 use_rviz；组合 Livox 裁剪、Mapping、`wtb_control/controller.launch`、tower_profile_node、front_geometry_node、HubRefine、blade_rest_angle_node、blade_bbox_node、blade_path_planner_node、blade_executor_node；仿真基础设施和实机驱动由外部提供 |
+| `src/wtb_control/launch/controller.launch` | 使用调用方提供的生产配置，启动 inspection_mission_fsm_node、controller_node、safety_node |
 | `src/wtb_perception/launch/rotor_geometry_pipeline.launch` | 可组合 front_geometry_node、hub_refine_node、blade_rest_angle_node；inspection.launch 传入 false / true / true |
 | `config/auto_simulation.yaml` | `scripts/automation/run_simulation_batch.py` 的自动化 profile：full_pipeline，当前默认多角度、repeats=2 |
 | `config/auto_simulation_wind_turbine_2_inspection.yaml` | 同一 runner 的 inspection_only profile，当前默认多角度、repeats=1 |
 
 Launch 文件负责进程组合；YAML profile 负责实验角度、重复、进程分阶段启动、readiness、记录和完成/降落流程。45°、一次是已接受验收范围，不是两份 profile 的全部默认取值。
 
-**当前入口边界**：两份 profile 仍直接组合 `px4/Wind_Turbine_2.launch`、子系统 launch 和 C++ 节点，并显式启动 `blade_rest_angle_node`、两个仿真基础脚本，裁剪参数为 `max_range:=30.0`；它们未调用巡检入口，本票保留原有分阶段启动语义。`wtb_inspection/inspection.launch` 包含 rest-angle，但不启动 Gazebo、PX4 SITL、模型生成、仿真辅助脚本或 truth publisher；实机 MAVROS、定位、Livox 等输入也须由外部部署提供。单独巡检 launch 不等同于完整自动化验收链，也不应与整份 profile 重复启动。
+**当前入口边界**：两份 profile 仍直接组合 `px4/Wind_Turbine_2.launch`、子系统 launch 和 C++ 节点，并显式启动 `blade_rest_angle_node`、两个仿真基础脚本；各子系统统一加载 `wtb_inspection/config/inspection.yaml`，同时保留原有分阶段启动语义。`wtb_inspection/inspection.launch` 包含 rest-angle，但不启动 Gazebo、PX4 SITL、模型生成、仿真辅助脚本或 truth publisher；实机 MAVROS、定位、Livox 等输入也须由外部部署提供。单独巡检 launch 不等同于完整自动化验收链，也不应与整份 profile 重复启动。
 
 ## 9. Safety V1
 

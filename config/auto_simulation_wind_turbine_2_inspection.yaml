@@ -58,7 +58,7 @@ processes:
         - livox_to_pointcloud2
         - livox_to_pointcloud2.launch
         - input_topic:=/livox/lidar
-        - max_range:=30.0
+        - config_file:={workspace}/src/wtb_inspection/config/inspection.yaml
     - name: pointcloud_mapping
       command:
         - roslaunch
@@ -67,6 +67,7 @@ processes:
         - odom_topic:=/iris_0/mavros/vision_odom/odom
         - lidar_topic:=/livox/lidar
         - use_rviz:=false
+        - mapping_config:={workspace}/src/wtb_inspection/config/inspection.yaml
     - name: wtb_control
       command:
         - roslaunch
@@ -74,6 +75,7 @@ processes:
         - controller.launch
         - vehicle_pose_topic:=/iris_0/mavros/local_position/pose
         - vehicle_state_topic:=/iris_0/mavros/state
+        - config_file:={workspace}/src/wtb_inspection/config/inspection.yaml
 
   algorithms:
     - name: tower_profile_filter

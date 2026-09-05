@@ -6,8 +6,8 @@
 
 - 任务编排：`config/auto_simulation.yaml`。
 - 仿真入口：`wind_farm_realistic_pitched_90.launch`。
-- 点云裁剪：`livox_to_pointcloud2.launch`，当前批处理显式传入 `max_range:=30.0`。
-- Mapping：`wtb_pointcloud_mapping/launch/wtb_inspection.launch` 与 `config/mapping.yaml`。
+- 点云裁剪：`livox_to_pointcloud2.launch`，生产参数来自 `wtb_inspection/config/inspection.yaml`。
+- Mapping：`wtb_pointcloud_mapping/launch/wtb_inspection.launch`，生产参数来自 `wtb_inspection/config/inspection.yaml`。
 - 业务节点：下文九个 Python 节点。
 - 默认业务坐标系：`map`；`/wtb/odom` 是以首次 vision odometry 平移原点后的局部任务坐标。
 
@@ -17,7 +17,7 @@
 
 - `/livox/lidar`：原始 Livox 数据，可供 Mapping、原始记录和需要完整环境信息的消费者使用。
 - `/livox/lidar_filtered`：经过 FOV、距离或空间范围裁剪的数据，供需要降低干扰和计算量的消费者使用。
-- 当前 `mapping.yaml` 明确让 Mapping 使用原始 `/livox/lidar`；这是允许且有意的配置。
+- 当前 `inspection.yaml` 明确让 Mapping 使用原始 `/livox/lidar`；这是允许且有意的配置。
 - Mapping 输出的 `/wtb/current_cloud_world` 进入塔筒剔除；占据栅格只接收 `/wtb/cloud_without_tower`，不会直接把原始世界点云写入栅格。
 - 后续重构不得以“统一入口”为由删除、合并或强制替换这两个 Topic。
 

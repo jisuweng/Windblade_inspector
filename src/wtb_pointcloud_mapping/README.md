@@ -68,7 +68,7 @@ This workspace vendors a `livox_laser_simulation` package that defines `CustomMs
 Start mapping with the downstream inspection RViz displays:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_inspection.launch odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch mapping_config:="$(rospack find wtb_inspection)/config/inspection.yaml" odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar
 ```
 
 This is the package's canonical launch command. It starts
@@ -76,7 +76,7 @@ This is the package's canonical launch command. It starts
 RViz configuration by default. To run the mapper without RViz:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_inspection.launch odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar use_rviz:=false
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch mapping_config:="$(rospack find wtb_inspection)/config/inspection.yaml" odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar use_rviz:=false
 ```
 
 The production entry `wtb_inspection/launch/inspection.launch` owns the external
@@ -147,7 +147,8 @@ Enable `/wtb/free_cloud` only when needed, because free voxels can be much dense
 
 ## Parameters
 
-The default config is `config/mapping.yaml`.
+Production mapping parameters are in
+`wtb_inspection/config/inspection.yaml` and retain their root-level ROS paths.
 
 Important parameters:
 
@@ -209,4 +210,4 @@ world_frame is map in RViz
 
 The first quick validation can use zero extrinsic. If the LiDAR is visibly offset or rotated relative to the UAV body, update `lidar_to_body_xyz` and `lidar_to_body_rpy`.
 
-For the bundled `iris_mid360` simulation, Mid360 is mounted forward with a 22.5 degree pitch. The default `mapping.yaml` therefore uses the SDF pose `x=0.07 m`, `z=0.072 m`, `pitch=0.3925 rad` for `T_body_lidar`.
+For the bundled `iris_mid360` simulation, Mid360 is mounted forward with a 22.5 degree pitch. The canonical `inspection.yaml` therefore uses the SDF pose `x=0.07 m`, `z=0.072 m`, `pitch=0.3925 rad` for `T_body_lidar`.
