@@ -3,7 +3,7 @@
     Shared current inspection runtime. Sensor and vehicle inputs remain owned
     by the external platform runtime; production parameters are loaded once.
   -->
-  <arg name="use_rviz" default="false"/>
+  <arg name="use_rviz" default="true"/>
   <arg name="odom_topic" default="/iris_0/mavros/vision_odom/odom"/>
   <arg name="lidar_topic" default="/livox/lidar"/>
   <arg name="vehicle_pose_topic" default="/iris_0/mavros/local_position/pose"/>
