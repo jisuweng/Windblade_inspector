@@ -15,9 +15,9 @@
 #include <std_msgs/Bool.h>
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
-#include <wtb_interfaces/ActivePointPair.h>
-#include <wtb_interfaces/ControlHealth.h>
-#include <wtb_interfaces/MissionStatus.h>
+#include <wtb_msgs/ActivePointPair.h>
+#include <wtb_control/ControlHealth.h>
+#include <wtb_msgs/MissionStatus.h>
 
 #include "wtb_control/command_limiter.hpp"
 #include "wtb_control/control_manager.hpp"
@@ -40,7 +40,7 @@ class ControllerNode : private ControllerConfig {
   void localPoseCallback(const geometry_msgs::PoseStamped::ConstPtr& message);
   void mavrosStateCallback(const mavros_msgs::State::ConstPtr& message);
   void missionStatusCallback(
-      const wtb_interfaces::MissionStatus::ConstPtr& message);
+      const wtb_msgs::MissionStatus::ConstPtr& message);
   bool ageFresh(const ros::Time& now, const ros::Time& received,
                 double timeout) const;
   bool odomFreshLocked(const ros::Time& now) const;
@@ -57,7 +57,7 @@ class ControllerNode : private ControllerConfig {
 
   // Blade ROS adapters, implemented in blade_controller.cpp.
   void activePointsCallback(
-      const wtb_interfaces::ActivePointPair::ConstPtr& message);
+      const wtb_msgs::ActivePointPair::ConstPtr& message);
   void activeSpeedCallback(const std_msgs::Float32::ConstPtr& message);
 
   // Shared limiting, safety gates and sole command outlet.

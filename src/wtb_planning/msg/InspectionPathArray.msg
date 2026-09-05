@@ -5,4 +5,4 @@ uint64 path_version
 uint64 snapshot_seq
 bool geometry_realigned
 bool bbox_stable
-wtb_interfaces/InspectionPath[] paths
+wtb_planning/InspectionPath[] paths

@@ -10,13 +10,25 @@ find_package(catkin REQUIRED COMPONENTS
   roscpp
   sensor_msgs
   std_msgs
-  wtb_interfaces
+  wtb_msgs
+  message_generation
 )
 find_package(Eigen3 REQUIRED)
 
+add_message_files(
+  FILES
+  ControlHealth.msg
+  SafetyStatus.msg
+)
+
+generate_messages(
+  DEPENDENCIES
+  std_msgs
+)
+
 catkin_package(
   INCLUDE_DIRS include
-  CATKIN_DEPENDS geometry_msgs mavros_msgs nav_msgs roscpp sensor_msgs std_msgs wtb_interfaces
+  CATKIN_DEPENDS geometry_msgs mavros_msgs nav_msgs roscpp sensor_msgs std_msgs wtb_msgs message_runtime
   DEPENDS EIGEN3
 )
 
@@ -37,7 +49,7 @@ add_executable(controller_node
   src/mission_status_wire.cpp
 )
 target_link_libraries(controller_node ${catkin_LIBRARIES})
-add_dependencies(controller_node ${catkin_EXPORTED_TARGETS})
+add_dependencies(controller_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 add_executable(inspection_mission_fsm_node
   src/inspection_mission_fsm_node.cpp
@@ -45,7 +57,7 @@ add_executable(inspection_mission_fsm_node
   src/mission_status_wire.cpp
 )
 target_link_libraries(inspection_mission_fsm_node ${catkin_LIBRARIES})
-add_dependencies(inspection_mission_fsm_node ${catkin_EXPORTED_TARGETS})
+add_dependencies(inspection_mission_fsm_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 add_executable(safety_node
   src/safety_node.cpp
@@ -54,7 +66,7 @@ add_executable(safety_node
   src/mission_status_wire.cpp
 )
 target_link_libraries(safety_node ${catkin_LIBRARIES})
-add_dependencies(safety_node ${catkin_EXPORTED_TARGETS})
+add_dependencies(safety_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(test_control_math test/test_control_math.cpp)

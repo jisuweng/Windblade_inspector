@@ -1,6 +1,6 @@
 """ROS-independent blade geometry data model.
 
-Axis and boundary values are transported from ``wtb_interfaces/BladeBBox`` as-is.
+Axis and boundary values are transported from ``wtb_perception/BladeBBox`` as-is.
 The active perception pipeline currently supplies normalized, named axes; this
 model deliberately does not recompute or validate that invariant.
 """

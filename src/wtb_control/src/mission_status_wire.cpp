@@ -3,7 +3,7 @@
 namespace wtb_control {
 namespace {
 
-using Status = wtb_interfaces::MissionStatus;
+using Status = wtb_msgs::MissionStatus;
 
 bool compatibilityStateFromWire(const std::uint8_t value,
                                 std::string* state) {
@@ -326,7 +326,7 @@ std::uint8_t toWireFaultReason(const FaultReason reason) {
   return Status::FAULT_UNKNOWN;
 }
 
-wtb_interfaces::MissionStatus makeMissionStatus(
+wtb_msgs::MissionStatus makeMissionStatus(
     const MissionSnapshot& snapshot, const ros::Time& publication_time) {
   Status message;
   message.header.stamp = publication_time;

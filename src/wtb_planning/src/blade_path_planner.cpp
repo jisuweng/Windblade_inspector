@@ -89,7 +89,7 @@ bool sameExecutionPoint(const InspectionPathPoint& first,
              kEpsilon;
 }
 
-void restorePoint(InspectionPath* path,
+void restorePoint(PlannedInspectionPath* path,
                   const InspectionPathPoint& protected_point) {
   const auto candidate = std::lower_bound(
       path->points.begin(), path->points.end(), protected_point.point_index,
@@ -144,7 +144,7 @@ void BladePathPlanner::reset() {
   tip_probe_completed_ = false;
 }
 
-const std::map<std::string, InspectionPath>& BladePathPlanner::pathCache() const {
+const std::map<std::string, PlannedInspectionPath>& BladePathPlanner::pathCache() const {
   return path_cache_;
 }
 
@@ -173,7 +173,7 @@ bool BladePathPlanner::updateActivePoint(const std::string& path_id,
   return true;
 }
 
-bool BladePathPlanner::releasePathSnapshot(const InspectionPath& path) {
+bool BladePathPlanner::releasePathSnapshot(const PlannedInspectionPath& path) {
   if (!knownPath(path.path_id) || path.path_id.empty()) return false;
   auto& lifetime = execution_lifetime_points_[path.path_id];
   for (const InspectionPathPoint& point : path.points) {
@@ -557,11 +557,11 @@ std::size_t BladePathPlanner::rollingLimit(const std::string& path_id,
   return std::min(total_count, requested);
 }
 
-InspectionPath BladePathPlanner::makePath(
+PlannedInspectionPath BladePathPlanner::makePath(
     const std::string& path_id, const std::string& face_id,
     const std::string& direction, const PointList& flights_local,
     const PointList& observations_local, const LocalGeometry& geometry) const {
-  InspectionPath path;
+  PlannedInspectionPath path;
   path.path_id = path_id;
   path.face_id = face_id;
   path.direction = direction;
@@ -670,7 +670,7 @@ BladePathPlanner::PointList BladePathPlanner::transitionArc(
   return sampled;
 }
 
-InspectionPath BladePathPlanner::buildTransition(
+PlannedInspectionPath BladePathPlanner::buildTransition(
     const std::string& path_id, const PointList& local_cloud,
     const LocalGeometry& geometry, const PathRequest& request,
     std::string* reason) {
@@ -776,7 +776,7 @@ InspectionPath BladePathPlanner::buildTransition(
   return makePath(path_id, "transition", direction, flights, observations, geometry);
 }
 
-void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
+void BladePathPlanner::lockExecutedPrefix(PlannedInspectionPath* path) const {
   const auto previous = path_cache_.find(path->path_id);
   const auto active = executed_indices_.find(path->path_id);
   if (previous != path_cache_.end() && active != executed_indices_.end()) {
@@ -796,7 +796,7 @@ void BladePathPlanner::lockExecutedPrefix(InspectionPath* path) const {
 }
 
 bool BladePathPlanner::restoreExecutionCommitFrontier(
-    InspectionPath* path) const {
+    PlannedInspectionPath* path) const {
   const auto frontier = execution_commit_frontier_.find(path->path_id);
   if (frontier == execution_commit_frontier_.end()) return true;
   for (const auto& item : frontier->second) {
@@ -806,7 +806,7 @@ bool BladePathPlanner::restoreExecutionCommitFrontier(
 }
 
 bool BladePathPlanner::restoreExecutionLifetimePoints(
-    InspectionPath* path) const {
+    PlannedInspectionPath* path) const {
   const auto lifetime = execution_lifetime_points_.find(path->path_id);
   if (lifetime == execution_lifetime_points_.end()) return true;
   for (const auto& item : lifetime->second) {
@@ -816,7 +816,7 @@ bool BladePathPlanner::restoreExecutionLifetimePoints(
 }
 
 bool BladePathPlanner::extendExecutionCommitFrontier(
-    const InspectionPath& source) {
+    const PlannedInspectionPath& source) {
   if (!active_point_.valid || active_point_.path_id != source.path_id ||
       source.face_id != source.path_id) {
     return true;
@@ -901,7 +901,7 @@ void BladePathPlanner::pruneExecutionCommitFrontier(
 }
 
 void BladePathPlanner::appendTipProbe(
-    InspectionPath* path, std::size_t total_count,
+    PlannedInspectionPath* path, std::size_t total_count,
     const PointList& local_cloud, const LocalGeometry& geometry,
     const PathRequest& request) {
   if (request.path_id != "yellow" || geometry.stable || path->points.empty()) return;
@@ -969,7 +969,7 @@ PlanningResult BladePathPlanner::plan(
       {"purple", {"purple", "bottom_to_top"}},
       {"blue", {"blue", "top_to_bottom"}}};
   const auto main = main_info.find(request.path_id);
-  InspectionPath path;
+  PlannedInspectionPath path;
   std::size_t total_count = 0U;
   if (main != main_info.end()) {
     if (!geometry.stable) rolling_started_[request.path_id] = true;
@@ -1026,7 +1026,7 @@ PlanningResult BladePathPlanner::plan(
   } else {
     auto cached = transition_cache_.find(request.path_id);
     if (cached == transition_cache_.end()) {
-      InspectionPath full = buildTransition(request.path_id, local_cloud, geometry,
+      PlannedInspectionPath full = buildTransition(request.path_id, local_cloud, geometry,
                                             request, &result.reason);
       if (full.path_id.empty()) return result;
       cached = transition_cache_.emplace(request.path_id, std::move(full)).first;

@@ -6,8 +6,8 @@
 #include <nav_msgs/Odometry.h>
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
-#include <wtb_interfaces/MissionStatus.h>
-#include <wtb_interfaces/InspectionPathArray.h>
+#include <wtb_msgs/MissionStatus.h>
+#include <wtb_planning/InspectionPathArray.h>
 #include "wtb_planning/blade_executor_ros.hpp"
 
 namespace wtb_planning {
@@ -21,16 +21,16 @@ class BladeExecutorNode {
     mission_sub_ = nh_.subscribe("/wtb/mission/status", 1, &BladeExecutorNode::mission, this);
     path_sub_ = nh_.subscribe("/blade_inspection/paths", 1, &BladeExecutorNode::path, this);
     odom_sub_ = nh_.subscribe("/wtb/odom", 1, &BladeExecutorNode::odom, this);
-    active_pub_ = nh_.advertise<wtb_interfaces::InspectionPoint>("/blade_inspection/active_point", 1);
-    pair_pub_ = nh_.advertise<wtb_interfaces::ActivePointPair>("/wtb/blade_inspection/active_point_pair", 1);
-    executed_pub_ = nh_.advertise<wtb_interfaces::InspectionPoint>("/blade_inspection/executed_point", 1);
+    active_pub_ = nh_.advertise<wtb_msgs::InspectionPoint>("/blade_inspection/active_point", 1);
+    pair_pub_ = nh_.advertise<wtb_msgs::ActivePointPair>("/wtb/blade_inspection/active_point_pair", 1);
+    executed_pub_ = nh_.advertise<wtb_msgs::InspectionPoint>("/blade_inspection/executed_point", 1);
     complete_pub_ = nh_.advertise<std_msgs::Header>("/wtb/blade_inspection/stage_complete", 1);
     speed_pub_ = nh_.advertise<std_msgs::Float32>("/blade_inspection/active_speed", 1);
     timer_ = nh_.createTimer(ros::Duration(1.0 / std::max(1.0, rate_)), &BladeExecutorNode::tick, this);
   }
  private:
-  void mission(const wtb_interfaces::MissionStatus::ConstPtr& m) { MissionAuthorityConversion c; std::string e; if (!toExecutionAuthority(*m, &c, &e)) { ROS_WARN_THROTTLE(2.0, "blade executor: %s", e.c_str()); return; } const AuthorityUpdateResult r = executor_.updateAuthority(c.authority); compatibility_state_ = c.compatibility_state; requested_path_ = c.authority.requested_path_id; have_authority_ = true; if (r == AuthorityUpdateResult::ACCEPTED_RESET) have_path_ = false; }
-  void path(const wtb_interfaces::InspectionPathArray::ConstPtr& m) {
+  void mission(const wtb_msgs::MissionStatus::ConstPtr& m) { MissionAuthorityConversion c; std::string e; if (!toExecutionAuthority(*m, &c, &e)) { ROS_WARN_THROTTLE(2.0, "blade executor: %s", e.c_str()); return; } const AuthorityUpdateResult r = executor_.updateAuthority(c.authority); compatibility_state_ = c.compatibility_state; requested_path_ = c.authority.requested_path_id; have_authority_ = true; if (r == AuthorityUpdateResult::ACCEPTED_RESET) have_path_ = false; }
+  void path(const wtb_planning::InspectionPathArray::ConstPtr& m) {
     if (!have_authority_) return;
     InspectionPathSnapshot s;
     std::string e;
@@ -73,7 +73,7 @@ class BladeExecutorNode {
     }
     if (o.has_active_target) pair_pub_.publish(toActivePointPairMessage(o.active_target, path_.frame, now));
     if (o.has_executed_feedback && have_path_) {
-      wtb_interfaces::InspectionPoint m;
+      wtb_msgs::InspectionPoint m;
       std::string e;
       if (toExecutedPointMessage(o.executed_feedback, path_, now, &m, &e)) {
         ROS_INFO("[BLADE_EXECUTOR] executed path=%s index=%d",

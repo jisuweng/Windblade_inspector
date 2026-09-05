@@ -1,14 +1,14 @@
 #include <gtest/gtest.h>
 
 #include <ros/ros.h>
-#include <wtb_interfaces/InspectionPathArray.h>
+#include <wtb_planning/InspectionPathArray.h>
 
 #include "wtb_planning/blade_executor_ros.hpp"
 
 namespace {
 
-wtb_interfaces::InspectionPathArray message() {
-  wtb_interfaces::InspectionPathArray value;
+wtb_planning::InspectionPathArray message() {
+  wtb_planning::InspectionPathArray value;
   value.header.frame_id = "map";
   value.header.stamp = ros::Time(50.0);
   value.execution_epoch = 7U;
@@ -17,12 +17,12 @@ wtb_interfaces::InspectionPathArray message() {
   value.snapshot_seq = 41U;
   value.geometry_realigned = true;
 
-  wtb_interfaces::InspectionPath path;
+  wtb_planning::InspectionPath path;
   path.header = value.header;
   path.path_id = "yellow";
   path.face_id = "yellow";
   path.finalized = false;
-  wtb_interfaces::InspectionPoint point;
+  wtb_msgs::InspectionPoint point;
   point.header = value.header;
   point.path_id = path.path_id;
   point.face_id = path.face_id;
@@ -36,7 +36,7 @@ wtb_interfaces::InspectionPathArray message() {
 }
 
 TEST(BladeExecutorRos, CarriesFormalSnapshotIdentityAndKeepsTimestampMetadata) {
-  const wtb_interfaces::InspectionPathArray source = message();
+  const wtb_planning::InspectionPathArray source = message();
   wtb_planning::InspectionPathSnapshot snapshot;
   std::string error;
   ASSERT_TRUE(wtb_planning::toInspectionPathSnapshot(
@@ -50,7 +50,7 @@ TEST(BladeExecutorRos, CarriesFormalSnapshotIdentityAndKeepsTimestampMetadata) {
 }
 
 TEST(BladeExecutorRos, RejectsMissingFormalSnapshotIdentity) {
-  wtb_interfaces::InspectionPathArray source = message();
+  wtb_planning::InspectionPathArray source = message();
   source.snapshot_seq = 0U;
   wtb_planning::InspectionPathSnapshot snapshot;
   std::string error;

@@ -14,7 +14,7 @@
 #include <std_msgs/Header.h>
 #include <std_msgs/Int32.h>
 #include <std_msgs/String.h>
-#include <wtb_interfaces/MissionStatus.h>
+#include <wtb_msgs/MissionStatus.h>
 
 #include "wtb_control/controller_utils.hpp"
 #include "wtb_control/mission_fsm.hpp"
@@ -149,7 +149,7 @@ class InspectionMissionFsmNode {
     fault_reason_pub_ =
         nh_.advertise<std_msgs::String>(fault_reason_topic_, 1, true);
     mission_status_pub_ =
-        nh_.advertise<wtb_interfaces::MissionStatus>(mission_status_topic_, 1,
+        nh_.advertise<wtb_msgs::MissionStatus>(mission_status_topic_, 1,
                                                      true);
 
     stop_sub_ = nh_.subscribe(stop_topic_, 1,
@@ -411,7 +411,7 @@ class InspectionMissionFsmNode {
   }
 
   void publishStateLocked(const MissionSnapshot& state) {
-    const wtb_interfaces::MissionStatus status =
+    const wtb_msgs::MissionStatus status =
         makeMissionStatus(state, ros::Time::now());
     mission_status_pub_.publish(status);
 

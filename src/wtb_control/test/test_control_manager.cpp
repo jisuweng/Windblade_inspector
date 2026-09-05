@@ -239,7 +239,7 @@ TEST(ControlHealth, ReflectsExistingVehicleReadinessAndModeObservation) {
   mavros_msgs::State state;
   state.connected = true;
   state.mode = "OFFBOARD";
-  const wtb_interfaces::ControlHealth health =
+  const wtb_control::ControlHealth health =
       wc::makeControlHealth(timeAt(42.0), true, true, state);
 
   EXPECT_EQ(health.header.stamp, timeAt(42.0));
@@ -248,13 +248,13 @@ TEST(ControlHealth, ReflectsExistingVehicleReadinessAndModeObservation) {
   EXPECT_TRUE(health.offboard);
 
   state.mode = "POSCTL";
-  const wtb_interfaces::ControlHealth not_offboard =
+  const wtb_control::ControlHealth not_offboard =
       wc::makeControlHealth(timeAt(43.0), false, true, state);
   EXPECT_FALSE(not_offboard.ready);
   EXPECT_TRUE(not_offboard.mavros_connected);
   EXPECT_FALSE(not_offboard.offboard);
 
-  const wtb_interfaces::ControlHealth unavailable =
+  const wtb_control::ControlHealth unavailable =
       wc::makeControlHealth(timeAt(44.0), false, false, state);
   EXPECT_FALSE(unavailable.mavros_connected);
   EXPECT_FALSE(unavailable.offboard);

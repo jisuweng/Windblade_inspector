@@ -93,8 +93,8 @@ void expectPointEqual(const wtb_planning::InspectionPathPoint& actual,
   expectVector(actual.observation_point, expected.observation_point);
 }
 
-void expectPathEqual(const wtb_planning::InspectionPath& actual,
-                     const wtb_planning::InspectionPath& expected) {
+void expectPathEqual(const wtb_planning::PlannedInspectionPath& actual,
+                     const wtb_planning::PlannedInspectionPath& expected) {
   EXPECT_EQ(actual.path_id, expected.path_id);
   EXPECT_EQ(actual.face_id, expected.face_id);
   EXPECT_EQ(actual.direction, expected.direction);
@@ -106,7 +106,7 @@ void expectPathEqual(const wtb_planning::InspectionPath& actual,
 }
 
 wtb_planning::InspectionPathSnapshot executorSnapshot(
-    const wtb_planning::InspectionPath& path, double stamp) {
+    const wtb_planning::PlannedInspectionPath& path, double stamp) {
   wtb_planning::InspectionPathSnapshot snapshot;
   snapshot.frame = "map";
   snapshot.path_id = path.path_id;

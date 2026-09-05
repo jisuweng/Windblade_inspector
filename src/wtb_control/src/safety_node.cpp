@@ -10,10 +10,10 @@
 #include <sensor_msgs/PointCloud2.h>
 #include <std_msgs/Bool.h>
 #include <std_msgs/Header.h>
-#include <wtb_interfaces/ActivePointPair.h>
-#include <wtb_interfaces/ControlHealth.h>
-#include <wtb_interfaces/MissionStatus.h>
-#include <wtb_interfaces/SafetyStatus.h>
+#include <wtb_msgs/ActivePointPair.h>
+#include <wtb_control/ControlHealth.h>
+#include <wtb_msgs/MissionStatus.h>
+#include <wtb_control/SafetyStatus.h>
 
 #include "wtb_control/mission_status_wire.hpp"
 #include "wtb_control/safety_monitor.hpp"
@@ -67,7 +67,7 @@ class SafetyNode {
     rate_hz_ = std::max(1.0, rate_hz_);
 
     status_pub_ =
-        nh_.advertise<wtb_interfaces::SafetyStatus>("/wtb/safety/status", 1);
+        nh_.advertise<wtb_control::SafetyStatus>("/wtb/safety/status", 1);
     mission_sub_ = nh_.subscribe("/wtb/mission/status", 1,
                                  &SafetyNode::missionCallback, this);
     odom_sub_ = nh_.subscribe("/wtb/odom", 1, &SafetyNode::odomCallback, this);
@@ -136,7 +136,7 @@ class SafetyNode {
   }
 
   void missionCallback(
-      const wtb_interfaces::MissionStatus::ConstPtr& message) {
+      const wtb_msgs::MissionStatus::ConstPtr& message) {
     DecodedMissionStatus decoded;
     if (!decodeMissionStatus(*message, &decoded)) {
       return;
@@ -191,7 +191,7 @@ class SafetyNode {
   }
 
   void controlHealthCallback(
-      const wtb_interfaces::ControlHealth::ConstPtr& message) {
+      const wtb_control::ControlHealth::ConstPtr& message) {
     if (message->header.stamp.isZero()) {
       return;
     }
@@ -219,7 +219,7 @@ class SafetyNode {
   }
 
   void bladeTargetCallback(
-      const wtb_interfaces::ActivePointPair::ConstPtr& message) {
+      const wtb_msgs::ActivePointPair::ConstPtr& message) {
     if (message->header.frame_id.empty() || message->header.stamp.isZero() ||
         !finitePoint(message->flight_point) ||
         !finitePoint(message->observation_point)) {
@@ -248,7 +248,7 @@ class SafetyNode {
     snapshot.now_s = now.toSec();
     const SafetyEvaluation evaluation = monitor_.evaluate(snapshot);
 
-    wtb_interfaces::SafetyStatus message;
+    wtb_control::SafetyStatus message;
     message.header.stamp = now;
     message.level = static_cast<std::uint8_t>(evaluation.level);
     message.reason_mask = evaluation.reason_mask;

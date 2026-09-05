@@ -23,7 +23,7 @@ struct InspectionPathPoint {
   double progress_s = 0.0;
 };
 
-struct InspectionPath {
+struct PlannedInspectionPath {
   std::string path_id;
   std::string face_id;
   std::string direction;
@@ -61,7 +61,7 @@ struct BladePathPlannerConfig {
 struct PlanningResult {
   bool valid = false;
   std::string reason;
-  InspectionPath path;
+  PlannedInspectionPath path;
 };
 
 struct ActivePointIdentity {
@@ -83,7 +83,7 @@ class BladePathPlanner {
   void updateExecutedPoint(const InspectionPathPoint& point);
   bool updateActivePoint(const std::string& path_id,
                          std::int32_t point_index);
-  bool releasePathSnapshot(const InspectionPath& path);
+  bool releasePathSnapshot(const PlannedInspectionPath& path);
   void clearActivePoint();
   void acceptGeometryRealignment(
       const wtb_perception::BladeGeometry& geometry);
@@ -91,7 +91,7 @@ class BladePathPlanner {
 
   const ActivePointIdentity& activePoint() const;
   std::int32_t executedPointIndex(const std::string& path_id) const;
-  const std::map<std::string, InspectionPath>& pathCache() const;
+  const std::map<std::string, PlannedInspectionPath>& pathCache() const;
 
  private:
   struct LocalGeometry;
@@ -121,7 +121,7 @@ class BladePathPlanner {
                                    const PointList& local_cloud) const;
   std::size_t rollingLimit(const std::string& path_id,
                            std::size_t total_count) const;
-  InspectionPath makePath(const std::string& path_id,
+  PlannedInspectionPath makePath(const std::string& path_id,
                           const std::string& face_id,
                           const std::string& direction,
                           const PointList& flights_local,
@@ -139,28 +139,28 @@ class BladePathPlanner {
                           const Eigen::Vector3d& first,
                           const Eigen::Vector3d& second,
                           const LocalGeometry& geometry) const;
-  InspectionPath buildTransition(const std::string& path_id,
+  PlannedInspectionPath buildTransition(const std::string& path_id,
                                  const PointList& local_cloud,
                                  const LocalGeometry& geometry,
                                  const PathRequest& request,
                                  std::string* reason);
-  void lockExecutedPrefix(InspectionPath* path) const;
-  bool restoreExecutionCommitFrontier(InspectionPath* path) const;
-  bool restoreExecutionLifetimePoints(InspectionPath* path) const;
-  bool extendExecutionCommitFrontier(const InspectionPath& source);
+  void lockExecutedPrefix(PlannedInspectionPath* path) const;
+  bool restoreExecutionCommitFrontier(PlannedInspectionPath* path) const;
+  bool restoreExecutionLifetimePoints(PlannedInspectionPath* path) const;
+  bool extendExecutionCommitFrontier(const PlannedInspectionPath& source);
   void advanceExecutionCommitFrontier(const std::string& path_id,
                                       std::int32_t executed_index);
   void pruneExecutionCommitFrontier(const std::string& path_id,
                                     std::int32_t executed_index);
-  void appendTipProbe(InspectionPath* path, std::size_t total_count,
+  void appendTipProbe(PlannedInspectionPath* path, std::size_t total_count,
                       const PointList& local_cloud,
                       const LocalGeometry& geometry,
                       const PathRequest& request);
 
   BladePathPlannerConfig config_;
   std::string requested_path_id_;
-  std::map<std::string, InspectionPath> path_cache_;
-  std::map<std::string, InspectionPath> transition_cache_;
+  std::map<std::string, PlannedInspectionPath> path_cache_;
+  std::map<std::string, PlannedInspectionPath> transition_cache_;
   std::map<std::string, std::int32_t> executed_indices_;
   std::map<std::string, std::map<std::int32_t, InspectionPathPoint>>
       executed_points_;

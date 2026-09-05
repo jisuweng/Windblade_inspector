@@ -55,7 +55,7 @@ def blade_bbox_msg_to_geometry(msg):
 def geometry_to_blade_bbox_msg(geometry, message_type=None):
     """Create a BladeBBox message from geometry, preserving named axes/signs."""
     if message_type is None:
-        from wtb_interfaces.msg import BladeBBox as message_type
+        from wtb_perception.msg import BladeBBox as message_type
     from geometry_msgs.msg import Point, Vector3
     from std_msgs.msg import Header
     import rospy

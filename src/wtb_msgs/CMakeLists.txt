@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.0.2)
-project(wtb_interfaces)
+project(wtb_msgs)
 
 find_package(catkin REQUIRED COMPONENTS
   geometry_msgs
@@ -10,13 +10,8 @@ find_package(catkin REQUIRED COMPONENTS
 add_message_files(
   FILES
   ActivePointPair.msg
-  BladeBBox.msg
-  ControlHealth.msg
   InspectionPoint.msg
-  InspectionPath.msg
-  InspectionPathArray.msg
   MissionStatus.msg
-  SafetyStatus.msg
 )
 
 generate_messages(

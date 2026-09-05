@@ -2,11 +2,11 @@
 
 #include <mavros_msgs/State.h>
 #include <ros/time.h>
-#include <wtb_interfaces/ControlHealth.h>
+#include <wtb_control/ControlHealth.h>
 
 namespace wtb_control {
 
-wtb_interfaces::ControlHealth makeControlHealth(
+wtb_control::ControlHealth makeControlHealth(
     const ros::Time& stamp, bool ready, bool have_mavros_state,
     const mavros_msgs::State& mavros_state);
 

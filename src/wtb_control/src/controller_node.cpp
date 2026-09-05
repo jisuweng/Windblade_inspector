@@ -87,7 +87,7 @@ ControllerNode::ControllerNode()
       nh_.advertise<std_msgs::Header>(target_reached_topic_, 1);
   ready_pub_ = nh_.advertise<std_msgs::Bool>(ready_topic_, 1, true);
   control_health_pub_ =
-      nh_.advertise<wtb_interfaces::ControlHealth>("/wtb/control/health", 1);
+      nh_.advertise<wtb_control::ControlHealth>("/wtb/control/health", 1);
   status_pub_ = nh_.advertise<std_msgs::String>(status_topic_, 1, true);
   fault_pub_ = nh_.advertise<std_msgs::String>(fault_topic_, 10);
 
@@ -249,7 +249,7 @@ void ControllerNode::targetPoseCallback(
 }
 
 void ControllerNode::activePointsCallback(
-    const wtb_interfaces::ActivePointPair::ConstPtr& message) {
+    const wtb_msgs::ActivePointPair::ConstPtr& message) {
   const std::string frame = normalizedFrame(message->header.frame_id);
   if (frame.empty() || message->header.stamp.isZero()) {
     return;
@@ -274,7 +274,7 @@ void ControllerNode::activeSpeedCallback(
 }
 
 void ControllerNode::missionStatusCallback(
-    const wtb_interfaces::MissionStatus::ConstPtr& message) {
+    const wtb_msgs::MissionStatus::ConstPtr& message) {
   DecodedMissionStatus status;
   if (!decodeMissionStatus(*message, &status)) {
     ROS_ERROR_THROTTLE(1.0,

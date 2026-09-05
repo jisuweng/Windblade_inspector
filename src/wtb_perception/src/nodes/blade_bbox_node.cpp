@@ -12,7 +12,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <wtb_interfaces/InspectionPoint.h>
+#include <wtb_msgs/InspectionPoint.h>
 #include <geometry_msgs/PointStamped.h>
 #include <geometry_msgs/PoseArray.h>
 #include <geometry_msgs/Vector3Stamped.h>
@@ -180,7 +180,7 @@ class BladeBBoxNode {
         status_marker_topic_, 1);
     selected_blade_pub_ = node_.advertise<std_msgs::Int32>(
         selected_blade_topic_, 1, true);
-    bbox_state_pub_ = node_.advertise<wtb_interfaces::BladeBBox>(
+    bbox_state_pub_ = node_.advertise<wtb_perception::BladeBBox>(
         bbox_state_topic_, 1, true);
 
     hub_sub_ = node_.subscribe(hub_topic_, 1, &BladeBBoxNode::hubCallback, this);
@@ -665,7 +665,7 @@ class BladeBBoxNode {
     if (geometry.valid) publishAll(geometry, message->header.stamp);
   }
 
-  void activePointCallback(const wtb_interfaces::InspectionPointConstPtr& message) {
+  void activePointCallback(const wtb_msgs::InspectionPointConstPtr& message) {
     if (message->face_id != "yellow") return;
     const Eigen::Vector3d point(message->observation_point.x,
                                 message->observation_point.y,
@@ -858,7 +858,7 @@ class BladeBBoxNode {
     } else {
       published.status += "|YELLOW_UNALIGNED";
     }
-    wtb_interfaces::BladeBBox message = geometryToBladeBBox(published);
+    wtb_perception::BladeBBox message = geometryToBladeBBox(published);
     // Legacy Python keeps these business timestamps at zero even though its
     // tracker core records the real observation times. Preserve that ROS
     // compatibility contract without altering the frozen C++ core state.

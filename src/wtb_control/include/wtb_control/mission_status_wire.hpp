@@ -4,7 +4,7 @@
 #include <string>
 
 #include <ros/time.h>
-#include <wtb_interfaces/MissionStatus.h>
+#include <wtb_msgs/MissionStatus.h>
 
 #include "wtb_control/mission_fsm.hpp"
 
@@ -36,10 +36,10 @@ std::uint8_t toWireBladeState(BladeState state);
 std::uint8_t toWireBladeSegment(BladeSegment segment);
 std::uint8_t toWireFaultReason(FaultReason reason);
 
-wtb_interfaces::MissionStatus makeMissionStatus(
+wtb_msgs::MissionStatus makeMissionStatus(
     const MissionSnapshot& snapshot, const ros::Time& publication_time);
 
-bool decodeMissionStatus(const wtb_interfaces::MissionStatus& message,
+bool decodeMissionStatus(const wtb_msgs::MissionStatus& message,
                          DecodedMissionStatus* decoded);
 
 MissionAuthorityUpdate classifyMissionAuthority(

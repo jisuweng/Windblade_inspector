@@ -3,4 +3,4 @@ string path_id
 string face_id
 string direction
 bool finalized
-wtb_interfaces/InspectionPoint[] points
+wtb_msgs/InspectionPoint[] points

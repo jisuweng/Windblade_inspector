@@ -35,7 +35,7 @@ void copyVector(const Eigen::Vector3d& source, geometry_msgs::Vector3* target) {
 
 }  // namespace
 
-BladeGeometry bladeBBoxToGeometry(const wtb_interfaces::BladeBBox& message) {
+BladeGeometry bladeBBoxToGeometry(const wtb_perception::BladeBBox& message) {
   BladeGeometry geometry;
   geometry.blade_id = message.blade_id;
   geometry.frame_id = message.header.frame_id;
@@ -63,8 +63,8 @@ BladeGeometry bladeBBoxToGeometry(const wtb_interfaces::BladeBBox& message) {
   return geometry;
 }
 
-wtb_interfaces::BladeBBox geometryToBladeBBox(const BladeGeometry& geometry) {
-  wtb_interfaces::BladeBBox message;
+wtb_perception::BladeBBox geometryToBladeBBox(const BladeGeometry& geometry) {
+  wtb_perception::BladeBBox message;
   message.header.frame_id = geometry.frame_id;
   message.header.stamp = toRosTime(geometry.stamp);
   message.blade_id = geometry.blade_id;

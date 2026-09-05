@@ -3,7 +3,7 @@
 #include "wtb_control/mission_status_wire.hpp"
 
 namespace wc = wtb_control;
-using Status = wtb_interfaces::MissionStatus;
+using Status = wtb_msgs::MissionStatus;
 
 namespace {
 

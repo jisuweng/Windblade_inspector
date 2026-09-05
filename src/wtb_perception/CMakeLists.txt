@@ -11,11 +11,23 @@ find_package(catkin REQUIRED COMPONENTS
   sensor_msgs
   std_msgs
   visualization_msgs
-  wtb_interfaces
+  wtb_msgs
+  message_generation
 )
 find_package(Eigen3 REQUIRED)
 
 catkin_python_setup()
+
+add_message_files(
+  FILES
+  BladeBBox.msg
+)
+
+generate_messages(
+  DEPENDENCIES
+  geometry_msgs
+  std_msgs
+)
 
 catkin_package(
   INCLUDE_DIRS include
@@ -28,7 +40,8 @@ catkin_package(
     sensor_msgs
     std_msgs
     visualization_msgs
-    wtb_interfaces
+    wtb_msgs
+    message_runtime
   DEPENDS EIGEN3
 )
 
@@ -52,6 +65,7 @@ add_library(wtb_perception_core
   src/tower/tower_profile_tracker.cpp
 )
 target_link_libraries(wtb_perception_core ${catkin_LIBRARIES})
+add_dependencies(wtb_perception_core ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 add_executable(front_geometry_node
   src/nodes/front_geometry_node.cpp

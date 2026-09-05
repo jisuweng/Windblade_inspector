@@ -10,10 +10,24 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   visualization_msgs
   wtb_perception
-  wtb_interfaces
+  wtb_msgs
+  message_generation
   nav_msgs
 )
 find_package(Eigen3 REQUIRED)
+
+add_message_files(
+  FILES
+  InspectionPath.msg
+  InspectionPathArray.msg
+)
+
+generate_messages(
+  DEPENDENCIES
+  geometry_msgs
+  std_msgs
+  wtb_msgs
+)
 
 catkin_package(
   INCLUDE_DIRS include
@@ -25,7 +39,8 @@ catkin_package(
     std_msgs
     visualization_msgs
     wtb_perception
-    wtb_interfaces
+    wtb_msgs
+    message_runtime
     nav_msgs
   DEPENDS EIGEN3
 )
@@ -37,6 +52,7 @@ add_library(wtb_planning_core
   src/blade_executor_ros.cpp
   src/blade_path_planner.cpp)
 target_link_libraries(wtb_planning_core ${catkin_LIBRARIES})
+add_dependencies(wtb_planning_core ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 add_executable(blade_path_planner_node src/nodes/blade_path_planner_node.cpp)
 target_link_libraries(blade_path_planner_node

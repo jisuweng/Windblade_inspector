@@ -2,10 +2,10 @@
 
 namespace wtb_control {
 
-wtb_interfaces::ControlHealth makeControlHealth(
+wtb_control::ControlHealth makeControlHealth(
     const ros::Time& stamp, const bool ready, const bool have_mavros_state,
     const mavros_msgs::State& mavros_state) {
-  wtb_interfaces::ControlHealth health;
+  wtb_control::ControlHealth health;
   health.header.stamp = stamp;
   health.ready = ready;
   health.mavros_connected = have_mavros_state && mavros_state.connected;
