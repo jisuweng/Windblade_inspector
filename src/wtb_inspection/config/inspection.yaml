@@ -1,0 +1,178 @@
+# Canonical production parameters for wtb_inspection/inspection.launch.
+# Keep the existing ROS paths: visual sections describe ownership only.
+
+# SYSTEM / ENTRY-RELATED CONFIG
+livox_to_pointcloud2:
+  input_topic: "lidar"
+  cropped_topic: "/livox/lidar_filtered"
+  horizontal_fov_deg: 60.0
+  vertical_fov_deg: 60.0
+  min_range: 0.0
+  max_range: 30.0
+  use_3d_range: false
+  use_vertical_fov: true
+  z_min: -1.0
+  z_max: 1000000000.0
+  x_min: -1000000000.0
+  y_abs: -1.0
+  filter_frame_x: 0.07
+  filter_frame_y: 0.0
+  filter_frame_z: 0.072
+  filter_frame_roll: 0.0
+  filter_frame_pitch: 0.3925
+  filter_frame_yaw: 0.0
+  output_frame_id: ""
+  queue_size: 10
+
+# MAPPING
+input:
+  # Logical raw CustomMsg input; inspection.launch binds the external source.
+  cloud_topic: "lidar"
+  odom_topic: &local_odom "/wtb/odom"
+  use_tf: false
+  world_frame: "map"
+  body_frame: "iris_0/base_link"
+  lidar_frame: "livox_link"
+
+initial_pose_frame:
+  input_odom_topic: "odom"
+  output_odom_topic: *local_odom
+  source_frame: "world"
+  local_frame: "map"
+  body_frame: "iris_0/base_link"
+
+sync:
+  max_time_diff: 0.05
+  strict_time_sync: false
+
+extrinsic:
+  # T_body_lidar; matches the bundled Mid360 simulation mount.
+  lidar_to_body_xyz: [0.07, 0.0, 0.072]
+  lidar_to_body_rpy: [0.0, 0.3925, 0.0]
+
+occupancy_grid:
+  # Shared with HubRefine through /occupancy_grid/resolution.
+  filtered_cloud_topic: "/wtb/cloud_without_tower"
+  enable: true
+  resolution: 0.20
+  log_odds_hit: 0.85
+  log_odds_miss: -0.40
+  log_odds_min: -2.0
+  log_odds_max: 3.5
+  occupied_threshold: 1.0
+  free_threshold: -1.0
+  max_ray_length: 80.0
+  publish_rate: 2.0
+  window_radius_xy: 35.0
+  window_below: 18.0
+  window_above: 35.0
+
+path:
+  enable: true
+  topic: "/wtb/uav_path"
+  min_distance: 0.05
+  max_points: 0
+
+debug:
+  print_timing: true
+  publish_free_cloud: false
+
+# MISSION
+inspection_mission_fsm_node:
+  rate: 20.0
+  stale_timeout: 1.0
+  reference_epoch_grace: 0.5
+  stage_completion_max_age: 2.0
+  status_dashboard: true
+  startup_requires_odom: true
+  inspection_blade_count: 3
+  fsm_state_topic: /wtb/climb/fsm_state
+  fsm_epoch_topic: /wtb/climb/fsm_epoch
+  mission_status_topic: /wtb/mission/status
+  reference_epoch_topic: /wtb/control/reference_epoch
+  mission_state_topic: /wtb/mission/state
+  hub_state_topic: /wtb/mission/hub_state
+  blade_state_topic: /wtb/mission/blade_state
+  blade_segment_topic: /wtb/mission/blade_segment
+  fault_reason_topic: /wtb/mission/fault_reason
+
+# CONTROL
+controller_node:
+  rate: 30.0
+  stale_timeout: 1.0
+  authority_hold_time: 0.20
+  status_period: 0.20
+  status_dashboard: true
+  map_to_output_yaw_deg: 0.0
+
+  command_topic: /xtdrone/iris_0/cmd_vel_enu
+  odom_topic: /wtb/odom
+  local_pose_topic: vehicle_pose
+  mavros_state_topic: vehicle_state
+  mission_status_topic: /wtb/mission/status
+  reference_epoch_topic: /wtb/control/reference_epoch
+
+  max_horizontal_speed: 0.8
+  max_vertical_speed: 1.0
+  max_linear_speed: 1.2
+  max_linear_acceleration: 1.5
+  yaw_kp: 1.2
+  max_yaw_rate: 0.6
+  max_yaw_acceleration: 1.2
+
+  require_mavros: true
+  require_offboard: true
+  require_armed: true
+  auto_offboard: false
+  auto_arm: false
+  prestream_duration: 1.0
+
+  front_plane_enabled: true
+  surface_distance: 15.0
+  distance_deadband: 0.25
+  min_surface_distance: 5.0
+  tower_kp: 0.35
+  tower_ki: 0.0
+  tower_kd: 0.08
+  ascend_speed: 1.0
+
+  hub_position_kp: 0.30
+  hub_position_deadband: 0.20
+  hub_arrival_yaw_tolerance_deg: 5.0
+  hub_arrival_hold_time: 0.50
+  target_confirmations: 3
+
+  blade_position_kp: 0.60
+  blade_arrival_radius: 0.30
+  blade_points_timeout: 3.0
+  blade_max_target_distance: 25.0
+
+# SAFETY-OBSERVED OWNER CONFIG
+# Safety reads the mission and controller owner paths above; no copy is defined.
+
+# TOWER PERCEPTION
+# Existing source defaults remain unexposed in T4A.
+
+# FRONT GEOMETRY
+# Existing source defaults remain unexposed in T4A.
+
+# HUB REFINE
+fermat_hub_refinement:
+  target_distance: 15.0
+  fermat:
+    frame_id: "map"
+    occupancy_topic: "/wtb/occupied_cloud"
+    odometry_topic: "/wtb/odom"
+    dbscan_eps_voxels: [1.75, 2.5, 3.5]
+
+# BLADE REST ANGLE
+# Existing source defaults remain unexposed in T4A.
+
+# BLADE BBOX
+# Existing source defaults remain unexposed in T4A.
+
+# PLANNING
+# Existing source defaults remain unexposed in T4A.
+
+# EXECUTION
+# BladeExecutorConfig constants are intentionally not ROS parameters in T4A.

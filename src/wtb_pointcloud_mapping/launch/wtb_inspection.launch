@@ -5,6 +5,7 @@
   <arg name="use_initial_pose_frame" default="true" />
   <arg name="use_rviz" default="true" />
   <arg name="node_output" default="screen" />
+  <arg name="load_config" default="true" />
 
   <arg name="mapping_config"
        default="$(find wtb_pointcloud_mapping)/config/mapping.yaml" />
@@ -12,7 +13,7 @@
        default="$(find wtb_pointcloud_mapping)/../../rviz/wtb_inspection.rviz" />
 
   <group if="$(arg use_mapping)">
-    <rosparam file="$(arg mapping_config)" command="load" />
+    <rosparam if="$(arg load_config)" file="$(arg mapping_config)" command="load" />
 
     <node if="$(arg use_initial_pose_frame)"
           pkg="wtb_pointcloud_mapping"

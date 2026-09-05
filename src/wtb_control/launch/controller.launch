@@ -2,11 +2,12 @@
   <arg name="vehicle_pose_topic" default="vehicle_pose"/>
   <arg name="vehicle_state_topic" default="vehicle_state"/>
   <arg name="config_file" default="$(find wtb_control)/config/controller.yaml"/>
+  <arg name="load_config" default="true"/>
   <arg name="mission_output" default="screen"/>
   <arg name="controller_output" default="screen"/>
   <arg name="safety_output" default="screen"/>
 
-  <rosparam command="load" file="$(arg config_file)"/>
+  <rosparam if="$(arg load_config)" command="load" file="$(arg config_file)"/>
 
   <node pkg="wtb_control"
         type="inspection_mission_fsm_node"
