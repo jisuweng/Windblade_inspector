@@ -26,8 +26,8 @@ controller_node:
 
   command_topic: /xtdrone/iris_0/cmd_vel_enu
   odom_topic: /wtb/odom
-  local_pose_topic: /iris_0/mavros/local_position/pose
-  mavros_state_topic: /iris_0/mavros/state
+  local_pose_topic: vehicle_pose
+  mavros_state_topic: vehicle_state
   mission_status_topic: /wtb/mission/status
   reference_epoch_topic: /wtb/control/reference_epoch
 

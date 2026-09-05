@@ -1,5 +1,5 @@
 <launch>
-  <arg name="input_topic" default="/livox/lidar" />
+  <arg name="input_topic" default="lidar" />
   <arg name="cropped_topic" default="/livox/lidar_filtered" />
   <arg name="horizontal_fov_deg" default="60.0" />
   <arg name="vertical_fov_deg" default="60.0" />
@@ -25,7 +25,8 @@
         type="livox_to_pointcloud2_node"
         name="livox_to_pointcloud2"
         output="$(arg node_output)">
-    <param name="input_topic" value="$(arg input_topic)" />
+    <param name="input_topic" value="lidar" />
+    <remap from="lidar" to="$(arg input_topic)" />
     <param name="cropped_topic" value="$(arg cropped_topic)" />
     <param name="horizontal_fov_deg" value="$(arg horizontal_fov_deg)" />
     <param name="vertical_fov_deg" value="$(arg vertical_fov_deg)" />

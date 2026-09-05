@@ -11,7 +11,7 @@ namespace wtb_pointcloud_mapping
 
 struct InputConfig
 {
-  std::string cloud_topic = "/livox/lidar_filtered";
+  std::string cloud_topic = "lidar";
   std::string odom_topic = "/iris_0/mavros/vision_odom/odom";
   bool use_tf = false;
   std::string world_frame = "map";

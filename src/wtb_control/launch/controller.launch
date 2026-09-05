@@ -1,4 +1,6 @@
 <launch>
+  <arg name="vehicle_pose_topic" default="vehicle_pose"/>
+  <arg name="vehicle_state_topic" default="vehicle_state"/>
   <arg name="config_file" default="$(find wtb_control)/config/controller.yaml"/>
   <arg name="mission_output" default="screen"/>
   <arg name="controller_output" default="screen"/>
@@ -16,7 +18,10 @@
         type="controller_node"
         name="controller_node"
         output="$(arg controller_output)"
-        required="true"/>
+        required="true">
+    <remap from="vehicle_pose" to="$(arg vehicle_pose_topic)"/>
+    <remap from="vehicle_state" to="$(arg vehicle_state_topic)"/>
+  </node>
 
   <node pkg="wtb_control"
         type="safety_node"

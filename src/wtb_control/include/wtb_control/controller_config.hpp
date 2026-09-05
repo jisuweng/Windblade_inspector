@@ -87,9 +87,9 @@ class ControllerConfig {
     private_nh.param<std::string>("odom_topic", odom_topic_, "/wtb/odom");
     private_nh.param<std::string>(
         "local_pose_topic", local_pose_topic_,
-        "/iris_0/mavros/local_position/pose");
+        "vehicle_pose");
     private_nh.param<std::string>("mavros_state_topic", mavros_state_topic_,
-                                  "/iris_0/mavros/state");
+                                  "vehicle_state");
     private_nh.param<std::string>("tower_reference_topic",
                                   tower_reference_topic_,
                                   "/wtb/tower_profile/reference");

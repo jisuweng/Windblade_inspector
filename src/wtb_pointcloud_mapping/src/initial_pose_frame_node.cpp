@@ -18,7 +18,7 @@ public:
   {
     readParam<std::string>("initial_pose_frame/input_odom_topic",
                            input_odom_topic_,
-                           "/iris_0/mavros/vision_odom/odom");
+                           "odom");
     readParam<std::string>("initial_pose_frame/output_odom_topic",
                            output_odom_topic_,
                            "/wtb/odom");

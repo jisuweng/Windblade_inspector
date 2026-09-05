@@ -1,9 +1,9 @@
 # wtb_pointcloud_mapping
 
-`wtb_pointcloud_mapping` implements the WTBInspector-style point cloud mapping layer for a Gazebo/Livox/PX4 workflow. It transforms each cropped scan with ground-truth odometry and maintains a sparse 3D log-odds occupancy grid.
+`wtb_pointcloud_mapping` implements the WTBInspector-style point cloud mapping layer for a Gazebo/Livox/PX4 workflow. It transforms each raw scan with ground-truth odometry and maintains a sparse 3D log-odds occupancy grid.
 
 The launch file starts `initial_pose_frame_node` by default. It captures the
-first position from `/iris_0/mavros/vision_odom/odom`, defines that position as
+first position from logical input `odom`, defines that position as
 the origin of the inspection `map` frame, publishes rebased odometry on
 `/wtb/odom`, and broadcasts `world -> map -> iris_0/base_link`. Only translation
 is rebased; the `map` axes remain aligned with Gazebo `world`.
@@ -11,7 +11,7 @@ The wind-generator model intentionally uses its own TF root
 `wind_generator_world`, so the UAV/global `world` frame remains the only frame
 named `world`.
 
-This package is not LiDAR-SLAM. It does not implement ICP, NDT, LOAM, FAST-LIO, loop closure, or pose correction. It assumes `/iris_0/mavros/vision_odom/odom` provides `T_map_body`.
+This package is not LiDAR-SLAM. It does not implement ICP, NDT, LOAM, FAST-LIO, loop closure, or pose correction. The mapper consumes the derived `/wtb/odom` transform `T_map_body`.
 
 ## Structure
 
@@ -68,7 +68,7 @@ This workspace vendors a `livox_laser_simulation` package that defines `CustomMs
 Start mapping with the downstream inspection RViz displays:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_inspection.launch
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar
 ```
 
 This is the package's canonical launch command. It starts
@@ -76,12 +76,17 @@ This is the package's canonical launch command. It starts
 RViz configuration by default. To run the mapper without RViz:
 
 ```bash
-roslaunch wtb_pointcloud_mapping wtb_inspection.launch use_rviz:=false
+roslaunch wtb_pointcloud_mapping wtb_inspection.launch odom_topic:=/iris_0/mavros/vision_odom/odom lidar_topic:=/livox/lidar use_rviz:=false
 ```
 
-The mapper has a single point-cloud subscription:
-`/livox/lidar_filtered`. That topic is produced by `livox_to_pointcloud2` after
-FOV/range cropping. The mapping launch file does not start any LiDAR filter node
+The production entry `wtb_inspection/launch/inspection.launch` owns the external
+`odom_topic`, `lidar_topic`, `vehicle_pose_topic`, and `vehicle_state_topic`
+bindings. Its simulation defaults remain `/iris_0/mavros/vision_odom/odom`,
+`/livox/lidar`, `/iris_0/mavros/local_position/pose`, and `/iris_0/mavros/state`.
+Real-hardware bindings are not yet known and must be supplied explicitly.
+
+The mapper has a single raw point-cloud subscription: logical `lidar`, bound
+by a node-local remap to `lidar_topic` (`livox_laser_simulation/CustomMsg`). The mapping launch file does not start any LiDAR filter node
 and the mapping pipeline does not apply range/FOV/Z filtering to the input cloud.
 
 ## Inputs

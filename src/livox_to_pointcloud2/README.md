@@ -17,7 +17,7 @@ LiDAR frame for downstream consumers that still apply their own extrinsic.
 cd ~/WTBinspector_ws
 catkin build livox_to_pointcloud2
 source devel/setup.bash
-roslaunch livox_to_pointcloud2 livox_to_pointcloud2.launch
+roslaunch livox_to_pointcloud2 livox_to_pointcloud2.launch input_topic:=/livox/lidar
 ```
 
 The Livox output preserves `CustomPoint` fields and message metadata.
@@ -26,7 +26,7 @@ The Livox output preserves `CustomPoint` fields and message metadata.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `input_topic` | `/livox/lidar` | `livox_laser_simulation/CustomMsg` input |
+| `input_topic` | `lidar` | Logical `livox_laser_simulation/CustomMsg` input; the launch argument of the same name sets its remap target |
 | `cropped_topic` | `/livox/lidar_filtered` | Cropped Livox CustomMsg |
 | `horizontal_fov_deg` | `80.0` | Total horizontal FOV, i.e. +/-40 degrees |
 | `vertical_fov_deg` | `80.0` | Total vertical FOV, used only when `use_vertical_fov=true` |
@@ -41,4 +41,6 @@ The Livox output preserves `CustomPoint` fields and message metadata.
 | `output_frame_id` | empty | Empty preserves the input frame |
 | `queue_size` | `10` | Subscriber and publisher queue depth |
 
-The mapper consumes `/livox/lidar_filtered`, which stays in Livox CustomMsg format.
+The production entry `wtb_inspection/launch/inspection.launch` binds both this
+node and the mapper to its `lidar_topic` argument (default `/livox/lidar`).
+The cropped output remains `/livox/lidar_filtered` in Livox CustomMsg format.

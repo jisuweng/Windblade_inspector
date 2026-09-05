@@ -1,8 +1,6 @@
 input:
-  # Only point-cloud subscription used by wtb_mapping_node.
-  # This topic is published by livox_to_pointcloud2 after FOV/range cropping.
-  #cloud_topic: "/livox/lidar_filtered"
-  cloud_topic: "/livox/lidar"
+  # Logical raw CustomMsg input; the production launch binds the external source.
+  cloud_topic: "lidar"
   odom_topic: &local_odom "/wtb/odom"
   use_tf: false
   world_frame: "map"
@@ -10,7 +8,7 @@ input:
   lidar_frame: "livox_link"
 
 initial_pose_frame:
-  input_odom_topic: "/iris_0/mavros/vision_odom/odom"
+  input_odom_topic: "odom"
   output_odom_topic: *local_odom
   source_frame: "world"
   local_frame: "map"

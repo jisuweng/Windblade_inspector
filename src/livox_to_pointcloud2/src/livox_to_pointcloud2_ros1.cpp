@@ -45,7 +45,7 @@ public:
 private:
   void loadParameters()
   {
-    private_nh_.param<std::string>("input_topic", input_topic_, "/livox/lidar");
+    private_nh_.param<std::string>("input_topic", input_topic_, "lidar");
     private_nh_.param<std::string>("cropped_topic", cropped_topic_, "/livox/lidar_filtered");
     private_nh_.param<int>("queue_size", queue_size_, 10);
 
