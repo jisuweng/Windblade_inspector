@@ -6,12 +6,13 @@
   <arg name="occupancy_topic" default="/wtb/occupied_cloud"/>
   <arg name="odometry_topic" default="/wtb/odom"/>
   <arg name="target_distance" default="15.0"/>
+  <arg name="node_output" default="screen"/>
 
   <node if="$(arg use_front_geometry)"
         pkg="wtb_perception"
         type="front_geometry_node"
         name="front_geometry_climb_stop"
-        output="screen">
+        output="$(arg node_output)">
     <param name="frame_id" value="$(arg frame_id)"/>
     <param name="odometry_topic" value="$(arg odometry_topic)"/>
   </node>
@@ -20,7 +21,7 @@
         pkg="wtb_perception"
         type="hub_refine_node"
         name="fermat_hub_refinement"
-        output="screen">
+        output="$(arg node_output)">
     <param name="target_distance" value="$(arg target_distance)"/>
     <param name="fermat/frame_id" value="$(arg frame_id)"/>
     <param name="fermat/occupancy_topic" value="$(arg occupancy_topic)"/>
@@ -32,5 +33,5 @@
         pkg="wtb_perception"
         type="blade_rest_angle_node"
         name="blade_rest_angle_estimator"
-        output="screen"/>
+        output="$(arg node_output)"/>
 </launch>

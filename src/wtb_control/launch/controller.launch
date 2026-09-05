@@ -1,23 +1,26 @@
 <launch>
   <arg name="config_file" default="$(find wtb_control)/config/controller.yaml"/>
+  <arg name="mission_output" default="screen"/>
+  <arg name="controller_output" default="screen"/>
+  <arg name="safety_output" default="screen"/>
 
   <rosparam command="load" file="$(arg config_file)"/>
 
   <node pkg="wtb_control"
         type="inspection_mission_fsm_node"
         name="inspection_mission_fsm_node"
-        output="screen"
+        output="$(arg mission_output)"
         required="true"/>
 
   <node pkg="wtb_control"
         type="controller_node"
         name="controller_node"
-        output="screen"
+        output="$(arg controller_output)"
         required="true"/>
 
   <node pkg="wtb_control"
         type="safety_node"
         name="safety_node"
-        output="screen"
+        output="$(arg safety_output)"
         required="true"/>
 </launch>

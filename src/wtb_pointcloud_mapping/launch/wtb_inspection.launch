@@ -2,6 +2,7 @@
   <arg name="use_mapping" default="true" />
   <arg name="use_initial_pose_frame" default="true" />
   <arg name="use_rviz" default="true" />
+  <arg name="node_output" default="screen" />
 
   <arg name="mapping_config"
        default="$(find wtb_pointcloud_mapping)/config/mapping.yaml" />
@@ -15,12 +16,12 @@
           pkg="wtb_pointcloud_mapping"
           type="initial_pose_frame_node"
           name="initial_pose_frame"
-          output="screen" />
+          output="$(arg node_output)" />
 
     <node pkg="wtb_pointcloud_mapping"
           type="wtb_mapping_node"
           name="wtb_mapping_node"
-          output="screen" />
+          output="$(arg node_output)" />
   </group>
 
   <node if="$(arg use_rviz)"
@@ -28,5 +29,5 @@
         type="rviz"
         name="wtb_mapping_rviz"
         args="-d $(arg rviz_config)"
-        output="screen" />
+        output="$(arg node_output)" />
 </launch>

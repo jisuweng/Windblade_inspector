@@ -19,7 +19,7 @@
 | `wtb_perception` | `TowerProfilePipeline`（估计、跟踪、滤波）、`FrontGeometryDetector`、`HubRefineManager` / `HubRefineFsm` / `FermatRefiner`、`BladeRestAngleEstimator`、`BladeBBoxTracker`、`BladeGeometry`；ROS 节点负责输入输出适配 | Mission 总任务推进、巡检路径执行、飞行命令 |
 | `wtb_planning` | `BladePathPlanner` 生成和发布路径快照；`BladeExecutor` 拥有逻辑点执行、到达判定、连续性与阶段完成；ROS adapter 转换消息 | 感知几何估计、Mission 下一阶段决策、车辆命令 |
 | `wtb_control` | `MissionFsm` 总任务；`ControlManager` 选择控制参考；`TowerController` / `HubController` / `BladeController`；`CommandLimiter`；`ControllerNode` 唯一正式巡检命令出口；被动 `SafetyMonitor` | HubRefine 内部搜索阶段、路径生成、仿真真值生成 |
-| `wtb_bringup` | sim / real / shared runtime 的 launch 组合，复用子系统配置 | 算法、业务状态、命令仲裁；不拥有自动化 runner 生命周期 |
+| `wtb_inspection` | 单一 `inspection.launch` 组合环境无关的巡检 runtime，复用子系统配置 | 算法、业务状态、命令仲裁；不拥有自动化 runner 生命周期 |
 | `wtb_pointcloud_mapping` | `initial_pose_frame_node` 生成任务局部 odom；`wtb_mapping_node` 世界点云转换和占据更新 | 塔筒识别、巡检规划、控制 |
 | `livox_to_pointcloud2` | `livox_to_pointcloud2` 节点裁剪 Livox 数据，当前输出仍为 `livox_laser_simulation/CustomMsg` | 定位、占据地图、任务控制 |
 | `px4` / `gazebo_ros` / `mavros` / `livox_laser_simulation` | 飞行器与传感器仿真、PX4 SITL、飞控通信 | WTB Mission、感知与巡检路径决策 |
@@ -183,17 +183,15 @@ Header 的业务 frame_id（stage / reference epoch）不能当几何坐标系�
 
 | 入口 | 当前组成 / 用途 |
 |---|---|
-| `roslaunch wtb_bringup inspection_sim.launch` | 组合 `px4/Wind_Turbine_2.launch` 与 `inspection_runtime.launch`；支持 workspace_path、world、gui、paused、use_rviz |
-| `roslaunch wtb_bringup inspection_real.launch` | 组合 shared runtime；硬件 MAVROS、定位与 Livox 必须由现有部署入口预先提供；不是实机全栈启动或实机验收声明 |
-| `src/wtb_bringup/launch/inspection_runtime.launch` | Livox 裁剪、Mapping、`wtb_control/controller.launch`、tower_profile_node、front_geometry_node、HubRefine、blade_bbox_node、blade_path_planner_node、blade_executor_node |
+| `roslaunch wtb_inspection inspection.launch` | 唯一巡检入口，支持 use_rviz；组合 Livox 裁剪、Mapping、`wtb_control/controller.launch`、tower_profile_node、front_geometry_node、HubRefine、blade_rest_angle_node、blade_bbox_node、blade_path_planner_node、blade_executor_node；仿真基础设施和实机驱动由外部提供 |
 | `src/wtb_control/launch/controller.launch` | 加载 `src/wtb_control/config/controller.yaml`，启动 inspection_mission_fsm_node、controller_node、safety_node |
-| `src/wtb_perception/launch/rotor_geometry_pipeline.launch` | 可组合 front_geometry_node、hub_refine_node、blade_rest_angle_node；shared runtime 传入 false / true / false |
+| `src/wtb_perception/launch/rotor_geometry_pipeline.launch` | 可组合 front_geometry_node、hub_refine_node、blade_rest_angle_node；inspection.launch 传入 false / true / true |
 | `config/auto_simulation.yaml` | `scripts/automation/run_simulation_batch.py` 的自动化 profile：full_pipeline，当前默认多角度、repeats=2 |
 | `config/auto_simulation_wind_turbine_2_inspection.yaml` | 同一 runner 的 inspection_only profile，当前默认多角度、repeats=1 |
 
 Launch 文件负责进程组合；YAML profile 负责实验角度、重复、进程分阶段启动、readiness、记录和完成/降落流程。45°、一次是已接受验收范围，不是两份 profile 的全部默认取值。
 
-**当前入口差异**：两份 profile 直接组合 `px4/Wind_Turbine_2.launch`、子系统 launch 和 C++ 节点，并显式启动 `blade_rest_angle_node`、两个仿真基础脚本，裁剪参数为 `max_range:=30.0`。它们当前没有调用 `wtb_bringup/inspection_sim.launch`。shared runtime 关闭 rest-angle，也没有启动两个基础脚本；sim include 本身不补齐它们。因此不能将单独的 bringup launch 等同于完整自动化验收链。使用 shared runtime 时需外部提供这些必要组件，不能再重复启动整份 profile 造成多实例。本冻结票不修正这些组成差异。
+**当前入口边界**：两份 profile 仍直接组合 `px4/Wind_Turbine_2.launch`、子系统 launch 和 C++ 节点，并显式启动 `blade_rest_angle_node`、两个仿真基础脚本，裁剪参数为 `max_range:=30.0`；它们未调用巡检入口，本票保留原有分阶段启动语义。`wtb_inspection/inspection.launch` 包含 rest-angle，但不启动 Gazebo、PX4 SITL、模型生成、仿真辅助脚本或 truth publisher；实机 MAVROS、定位、Livox 等输入也须由外部部署提供。单独巡检 launch 不等同于完整自动化验收链，也不应与整份 profile 重复启动。
 
 ## 9. Safety V1
 

@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="2">
-  <name>wtb_bringup</name>
+  <name>wtb_inspection</name>
   <version>0.1.0</version>
   <description>Top-level launch composition for wind-turbine inspection.</description>
 
