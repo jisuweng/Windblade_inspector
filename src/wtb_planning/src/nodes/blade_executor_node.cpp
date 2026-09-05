@@ -13,7 +13,8 @@
 namespace wtb_planning {
 class BladeExecutorNode {
  public:
-  BladeExecutorNode() : nh_(), pnh_("~") {
+  BladeExecutorNode()
+      : nh_(), pnh_("~"), executor_(loadBladeExecutorConfig(pnh_)) {
     pnh_.param("publish_rate", rate_, 20.0);
     pnh_.param("inspection_speed", inspection_speed_, 2.0);
     pnh_.param("transition_speed", transition_speed_, 2.0);

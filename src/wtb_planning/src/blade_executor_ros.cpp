@@ -23,6 +23,39 @@ std::string requested(const MissionStatus& m) { if(m.mission_state!=MissionStatu
 wtb_interfaces::InspectionPoint makePoint(const PointIdentity& id,const Eigen::Vector3d& f,const Eigen::Vector3d& o,const std::string& frame,const ros::Time& t){ wtb_interfaces::InspectionPoint m; m.header.frame_id=frame;m.header.stamp=t;m.path_id=id.path_id;m.face_id=id.face_id;m.point_index=static_cast<uint32_t>(id.point_index);m.progress_s=id.progress_s;m.flight_point=point(f);m.observation_point=point(o);m.control_point=m.observation_point;return m; }
 }
 
+BladeExecutorConfig loadBladeExecutorConfig(const ros::NodeHandle& node) {
+  BladeExecutorConfig config;
+  node.param("pass_through_radius", config.pass_through_radius,
+             config.pass_through_radius);
+  node.param("plane_cross_track_limit", config.plane_cross_track_limit,
+             config.plane_cross_track_limit);
+  node.param("position_tolerance", config.position_tolerance,
+             config.position_tolerance);
+  node.param("velocity_tolerance", config.velocity_tolerance,
+             config.velocity_tolerance);
+  node.param("yaw_tolerance", config.yaw_tolerance, config.yaw_tolerance);
+  node.param("point_hold_time", config.point_hold_time,
+             config.point_hold_time);
+  node.param("continuous_pass_through", config.continuous_pass_through,
+             config.continuous_pass_through);
+  node.param("check_velocity", config.check_velocity,
+             config.check_velocity);
+  node.param("check_yaw", config.check_yaw, config.check_yaw);
+  node.param("inspection_command_lookahead",
+             config.inspection_command_lookahead,
+             config.inspection_command_lookahead);
+  node.param("transition_command_lookahead",
+             config.transition_command_lookahead,
+             config.transition_command_lookahead);
+  node.param("max_target_jump", config.max_target_jump,
+             config.max_target_jump);
+  node.param("max_entry_reconnect_distance",
+             config.max_entry_reconnect_distance,
+             config.max_entry_reconnect_distance);
+  node.param("bridge_step", config.bridge_step, config.bridge_step);
+  return config;
+}
+
 bool toExecutionAuthority(const MissionStatus& m, MissionAuthorityConversion* c, std::string* e) {
   if(!c){error("null output",e);return false;} if(m.epoch==0||m.state_entered_at.isZero()||m.current_blade_id<1||m.current_blade_id>3){error("invalid authority identity",e);return false;}
   MissionAuthorityConversion r; if(!comp(m.compatibility_state,&r.compatibility_state)||!mission(m.mission_state,&r.authority.mission_state)||!blade(m.blade_state,&r.authority.blade_state)||!segment(m.blade_segment,&r.authority.blade_segment)||m.fault_reason>MissionStatus::FAULT_CONTROL_FAILED||m.fault_reason==MissionStatus::FAULT_UNKNOWN){error("unknown authority value",e);return false;}

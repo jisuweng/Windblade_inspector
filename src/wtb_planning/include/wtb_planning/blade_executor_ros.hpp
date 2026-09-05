@@ -3,6 +3,7 @@
 #include <string>
 
 #include <nav_msgs/Odometry.h>
+#include <ros/node_handle.h>
 #include <ros/time.h>
 #include <std_msgs/Float32.h>
 #include <std_msgs/Header.h>
@@ -20,6 +21,7 @@ struct MissionAuthorityConversion {
   std::string compatibility_state;
 };
 
+BladeExecutorConfig loadBladeExecutorConfig(const ros::NodeHandle& node);
 bool toExecutionAuthority(const wtb_interfaces::MissionStatus&, MissionAuthorityConversion*, std::string*);
 bool toInspectionPathSnapshot(const wtb_interfaces::InspectionPathArray&, const std::string&, InspectionPathSnapshot*, std::string*);
 bool toVehicleStateSnapshot(const nav_msgs::Odometry&, VehicleStateSnapshot*, std::string*);

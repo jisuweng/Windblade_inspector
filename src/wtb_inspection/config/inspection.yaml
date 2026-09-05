@@ -289,5 +289,21 @@ blade_executor_node:
   # HIGH-FREQUENCY TUNING
   inspection_speed: 2.0
   transition_speed: 2.0
+  inspection_command_lookahead: 1.0       # m
+  transition_command_lookahead: 0.6       # m
 
-# BladeExecutorConfig constants are intentionally not ROS parameters in T4B.
+  # ARRIVAL / PASS-THROUGH
+  pass_through_radius: 0.20                # m
+  plane_cross_track_limit: 0.35            # m
+  position_tolerance: 0.30                 # m
+  velocity_tolerance: 0.25                 # m/s
+  yaw_tolerance: 0.17453292519943295       # rad (10 deg)
+  point_hold_time: 1.0                     # s
+  continuous_pass_through: true
+  check_velocity: true
+  check_yaw: true
+
+  # PATH CONTINUITY / REALIGNMENT
+  max_target_jump: 2.0                     # m
+  max_entry_reconnect_distance: 6.0        # m
+  bridge_step: 1.0                         # m
