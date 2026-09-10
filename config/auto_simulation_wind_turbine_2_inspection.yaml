@@ -52,13 +52,6 @@ processes:
         - "{workspace}/scripts/仿真环境启动/get_local_pose.py"
         - iris
         - "1"
-    - name: lidar_crop
-      command:
-        - roslaunch
-        - livox_to_pointcloud2
-        - livox_to_pointcloud2.launch
-        - input_topic:=/livox/lidar
-        - config_file:={workspace}/src/wtb_inspection/config/inspection.yaml
     - name: pointcloud_mapping
       command:
         - roslaunch
@@ -99,7 +92,6 @@ processes:
 
 readiness_topics:
   - /wtb/odom
-  - /livox/lidar_filtered
   - /wtb/current_cloud_world
 
 record_topics:
@@ -111,7 +103,6 @@ record_topics:
   - /joint_states
   - /fans_controller/command
   - /livox/lidar
-  - /livox/lidar_filtered
   - /iris_0/mavros/state
   - /iris_0/mavros/extended_state
   - /iris_0/mavros/local_position/pose

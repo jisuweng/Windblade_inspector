@@ -101,7 +101,6 @@ Check the input topics:
 
 ```bash
 rostopic info /livox/lidar
-rostopic info /livox/lidar_filtered
 rostopic info /iris_0/mavros/vision_odom/odom
 ```
 

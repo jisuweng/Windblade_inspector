@@ -13,13 +13,6 @@
 
   <rosparam command="load" file="$(arg inspection_config)"/>
 
-  <include file="$(find livox_to_pointcloud2)/launch/livox_to_pointcloud2.launch">
-    <arg name="input_topic" value="$(arg lidar_topic)"/>
-    <arg name="config_file" value="$(arg inspection_config)"/>
-    <arg name="load_config" value="false"/>
-    <arg name="node_output" value="log"/>
-  </include>
-
   <include file="$(find wtb_pointcloud_mapping)/launch/wtb_inspection.launch">
     <arg name="odom_topic" value="$(arg odom_topic)"/>
     <arg name="lidar_topic" value="$(arg lidar_topic)"/>

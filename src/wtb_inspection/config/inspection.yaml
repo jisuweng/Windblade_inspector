@@ -1,29 +1,6 @@
 # Canonical production parameters for wtb_inspection/inspection.launch.
 # Keep the existing ROS paths: visual sections describe ownership only.
 
-# SYSTEM / ENTRY-RELATED CONFIG
-livox_to_pointcloud2:
-  input_topic: "lidar"
-  cropped_topic: "/livox/lidar_filtered"
-  horizontal_fov_deg: 60.0
-  vertical_fov_deg: 60.0
-  min_range: 0.0
-  max_range: 30.0
-  use_3d_range: false
-  use_vertical_fov: true
-  z_min: -1.0
-  z_max: 1000000000.0
-  x_min: -1000000000.0
-  y_abs: -1.0
-  filter_frame_x: 0.07
-  filter_frame_y: 0.0
-  filter_frame_z: 0.072
-  filter_frame_roll: 0.0
-  filter_frame_pitch: 0.3925
-  filter_frame_yaw: 0.0
-  output_frame_id: ""
-  queue_size: 10
-
 # MAPPING
 input:
   # Logical raw livox_ros_driver2/CustomMsg input; inspection.launch binds the external source.

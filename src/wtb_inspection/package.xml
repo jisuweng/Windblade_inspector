@@ -9,7 +9,6 @@
 
   <buildtool_depend>catkin</buildtool_depend>
 
-  <exec_depend>livox_to_pointcloud2</exec_depend>
   <exec_depend>wtb_control</exec_depend>
   <exec_depend>wtb_perception</exec_depend>
   <exec_depend>wtb_planning</exec_depend>
