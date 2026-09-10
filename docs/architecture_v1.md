@@ -24,8 +24,8 @@
 | `wtb_control` | `MissionFsm` 总任务；`ControlManager` 选择控制参考；`TowerController` / `HubController` / `BladeController`；`CommandLimiter`；`ControllerNode` 唯一正式巡检命令出口；被动 `SafetyMonitor` | HubRefine 内部搜索阶段、路径生成、仿真真值生成 |
 | `wtb_inspection` | 单一 `inspection.launch` 组合环境无关的巡检 runtime，复用子系统配置 | 算法、业务状态、命令仲裁；不拥有自动化 runner 生命周期 |
 | `wtb_pointcloud_mapping` | `initial_pose_frame_node` 生成任务局部 odom；`wtb_mapping_node` 世界点云转换和占据更新 | 塔筒识别、巡检规划、控制 |
-| `livox_to_pointcloud2` | `livox_to_pointcloud2` 节点裁剪 Livox 数据，输入输出均为 `livox_ros_driver2/CustomMsg` | 定位、占据地图、任务控制 |
-| `px4` / `gazebo_ros` / `mavros` / `livox_laser_simulation` | 飞行器与传感器仿真、PX4 SITL、飞控通信 | WTB Mission、感知与巡检路径决策 |
+| `livox_ros_driver2` | 外部 Livox 驱动，提供 `livox_ros_driver2/CustomMsg` 原始点云 | 定位、占据地图、任务控制 |
+| `px4` / `gazebo_ros` / `mavros` | 飞行器与传感器仿真、PX4 SITL、飞控通信 | WTB Mission、感知与巡检路径决策 |
 
 `BladeGeometry` 是 C++ 几何数据结构及相关纯函数，不是独立 ROS 节点；正式传输为 `wtb_perception/BladeBBox`。
 
@@ -36,8 +36,7 @@
 ```text
 Gazebo / Livox / PX4-MAVROS
   ├─ get_local_pose.py → vision_odom → initial_pose_frame_node → /wtb/odom
-  └─ /livox/lidar ─┬→ livox_to_pointcloud2 → /livox/lidar_filtered
-                   └→ wtb_mapping_node + /wtb/odom
+  └─ /livox/lidar → wtb_mapping_node + /wtb/odom
                         → /wtb/current_cloud_world
                         → TowerProfilePipeline / tower_profile_node
                              ├→ tower reference → ControlManager → TowerController
@@ -72,7 +71,7 @@ MissionStatus + odom / 分阶段 cloud / control health / target → SafetyMonit
   → SafetyStatus（被动观测输出）
 ```
 
-原始和裁剪点云分支同时存在。Mapping 当前读 `/livox/lidar`；占据栅格只用 `/wtb/cloud_without_tower` 更新。不能把原始世界点云和去塔点云的用途合并。仿真 `/wtb/odom` 经首次位置平移形成 `map` 任务坐标；实机需满足当前定位输入与 frame/time 契约。
+Mapping 当前直接读取 `/livox/lidar`；占据栅格只用 `/wtb/cloud_without_tower` 更新。不能把原始世界点云和去塔点云的用途合并。仿真 `/wtb/odom` 经首次位置平移形成 `map` 任务坐标；实机需满足当前定位输入与 frame/time 契约。
 
 ## 4. Mission 与状态所有权
 

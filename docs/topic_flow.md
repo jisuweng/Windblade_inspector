@@ -13,13 +13,9 @@
 ```text
 Gazebo Livox
   └─ [S] /livox/lidar (CustomMsg, raw)
-       ├──────────────────────────────────────────────┐
-       │                                              │
-       │ raw branch                                   │ crop branch
-       v                                              v
-  wtb_mapping_node                         livox_to_pointcloud2
-       ^                                              └─ [D] /livox/lidar_filtered
-       │                                                    （裁剪消费者/记录）
+       v
+  wtb_mapping_node
+       ^
        │ [S] /wtb/odom
        │
        ├─ [D] /wtb/current_cloud_world
@@ -108,8 +104,7 @@ converged geometry + tower reference + current blade + cloud + FSM
 
 | Topic | Producer | Consumer | 类别 | 当前职责 |
 |---|---|---|---|---|
-| `/livox/lidar` | Gazebo Livox plugin | Mapping、裁剪器、bag | `[S]` | 原始点云；Mapping 使用它是刻意设计 |
-| `/livox/lidar_filtered` | `livox_to_pointcloud2` | 当前主要用于 readiness/记录及选择性消费者 | `[D]` | FOV/距离裁剪；不取代 raw |
+| `/livox/lidar` | Livox 驱动或 Gazebo Livox plugin | Mapping、bag | `[S]` | `livox_ros_driver2/CustomMsg` 原始点云，Mapping 直接使用 |
 | `/wtb/current_cloud_world` | Mapping | 塔筒 filter、塔筒控制器 | `[D]` | 当前帧转换到 `map` 的世界点云；不直接进入 occupancy |
 | `/wtb/cloud_without_tower` | tower filter | occupancy、front geometry、bbox planner、FSM readiness | `[D]` | 剔除塔筒后的当前点云 |
 | `/wtb/occupied_cloud` | Mapping occupancy | Fermat | `[D]` | 由 `/wtb/cloud_without_tower` 射线更新得到的占据体素 |

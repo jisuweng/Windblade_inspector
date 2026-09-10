@@ -8,26 +8,19 @@
 - 仿真入口：`wind_farm_realistic_pitched_90.launch`。
 - 常规巡检调参入口：`wtb_inspection/config/inspection.yaml`；高频调参与高级调参在文件内分区。
 - 外部原始输入绑定：`wtb_inspection/launch/inspection.launch` 持有 odom、LiDAR、车辆位姿与车辆状态四个逻辑输入。
-- 点云裁剪：`livox_to_pointcloud2.launch`，生产参数来自上述统一配置。
 - Mapping：`wtb_pointcloud_mapping/launch/wtb_inspection.launch`，生产参数来自上述统一配置。
 - 业务节点：下文九个 Python 节点。
 - 默认业务坐标系：`map`；`/wtb/odom` 是以首次 vision odometry 平移原点后的局部任务坐标。
 
-### 已确认的刻意设计：双点云架构
+### 点云输入
 
-`/livox/lidar` 与 `/livox/lidar_filtered` 同时存在是 **Intentional dual point-cloud architecture**，不是 Bug。
-
-- `/livox/lidar`：原始 Livox 数据，可供 Mapping、原始记录和需要完整环境信息的消费者使用。
-- `/livox/lidar_filtered`：经过 FOV、距离或空间范围裁剪的数据，供需要降低干扰和计算量的消费者使用。
-- 当前 `inspection.yaml` 明确让 Mapping 使用原始 `/livox/lidar`；这是允许且有意的配置。
+- `/livox/lidar`：`livox_ros_driver2/CustomMsg` 原始 Livox 数据，由 Mapping 直接订阅并用于记录。
 - Mapping 输出的 `/wtb/current_cloud_world` 进入塔筒剔除；占据栅格只接收 `/wtb/cloud_without_tower`，不会直接把原始世界点云写入栅格。
-- 后续重构不得以“统一入口”为由删除、合并或强制替换这两个 Topic。
 
 ## 前置节点简表
 
 | 节点 | 输入 | 输出 | 关键语义 |
 |---|---|---|---|
-| `livox_to_pointcloud2` | `/livox/lidar` `livox_ros_driver2/CustomMsg`，队列 10 | `/livox/lidar_filtered` 同类型，队列 10 | 保留消息时间；按 FOV/距离裁剪；默认保留输入 frame，除非配置 `output_frame_id` |
 | `initial_pose_frame` | `/iris_0/mavros/vision_odom/odom` `nav_msgs/Odometry`，队列 20 | `/wtb/odom`，队列 20；同时发 TF | 首帧位置作为平移原点；时间戳沿用输入；这是任务局部坐标，不等于任意真实定位源 |
 | `wtb_mapping_node` | `/livox/lidar`、`/wtb/odom`、`/wtb/cloud_without_tower` | `/wtb/current_cloud_world`、`/wtb/occupied_cloud`、`/wtb/free_cloud`、`/wtb/uav_path`、`/wtb/map_debug_info` | 原始点云形成当前世界点云；塔筒剔除点云单独更新占据栅格；世界 frame 为 `map` |
 

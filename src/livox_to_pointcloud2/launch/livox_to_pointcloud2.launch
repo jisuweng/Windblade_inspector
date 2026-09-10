@@ -1,0 +1,15 @@
+<launch>
+  <arg name="input_topic" default="lidar" />
+  <arg name="config_file" />
+  <arg name="load_config" default="true" />
+  <arg name="node_output" default="screen" />
+
+  <rosparam if="$(arg load_config)" command="load" file="$(arg config_file)" />
+
+  <node pkg="livox_to_pointcloud2"
+        type="livox_to_pointcloud2_node"
+        name="livox_to_pointcloud2"
+        output="$(arg node_output)">
+    <remap from="lidar" to="$(arg input_topic)" />
+  </node>
+</launch>
