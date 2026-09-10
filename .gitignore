@@ -10,13 +10,28 @@ install/
 logs/
 .catkin_tools/
 pose_records/
+experiment_results/
+
+# Local-only simulator and Livox helper packages
+/src/livox_laser_simulation/
+/src/livox_to_pointcloud2/
+/src/uav_simulator/
 
 # Large ROS bag/data files
 support/
+bags/
 *.bag
 *.bag.active
 support/bag/
 PaviaU_unpacked.zip
+*.zip
+
+# Local backups and generated experiment reports
+备份/
+**/results/**/*.csv
+**/results/**/*.png
+**/results/**/*.json
+**/results/**/*.md
 
 # Local editor/assistant metadata
 .vscode/
@@ -33,3 +48,10 @@ PaviaU_unpacked.zip
 *.swo
 .DS_Store
 Thumbs.db
+
+# Additional ROS and point-cloud data produced during local runs
+log/
+*.pcd
+*.ply
+*.las
+*.laz
