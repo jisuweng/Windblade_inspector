@@ -6,7 +6,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
 #include <ros/ros.h>
@@ -28,7 +28,7 @@ public:
 private:
   void initializeRos();
 
-  void cloudCallback(const livox_laser_simulation::CustomMsgConstPtr& msg);
+  void cloudCallback(const livox_ros_driver2::CustomMsgConstPtr& msg);
   void filteredOccupancyCallback(const sensor_msgs::PointCloud2ConstPtr& msg);
   void odomCallback(const nav_msgs::OdometryConstPtr& msg);
 

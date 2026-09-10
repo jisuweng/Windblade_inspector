@@ -30,7 +30,7 @@
 
 | Input | Default topic/type | Replay rule | Required checks |
 |---|---|---|---|
-| LiDAR raw | `/livox/lidar` `livox_laser_simulation/CustomMsg` | 保留原始 stamp、frame、点顺序和频率 | raw 与 filtered 是双架构，不能用一方替代另一方 |
+| LiDAR raw | `/livox/lidar` `livox_ros_driver2/CustomMsg` | 保留原始 stamp、frame、点顺序和频率 | raw 与 filtered 是双架构，不能用一方替代另一方 |
 | LiDAR filtered | `/livox/lidar_filtered` `CustomMsg` | 若被测模块直接消费，则作为独立输入回放；否则由裁剪器从 raw 重算 | 裁剪配置与 max range 固定 |
 | Odometry source | `/iris_0/mavros/vision_odom/odom` `Odometry` | 供 initial pose frame | 首帧原点和时间回退行为固定 |
 | WTB odometry | `/wtb/odom` `Odometry` | 单节点组件测试可作为固定输入；全链测试应由 initial pose frame 重算 | frame=`map`、stamp 单调、pose/twist 完整 |
@@ -46,9 +46,9 @@
 
 | Bag | Evidence | Suitable regression scope | Limitation |
 |---|---|---|---|
-| `bags/全程巡检_成功_1.bag` | 1080.632 s，约 816 MB；含 raw LiDAR、odom/TF、Mapping、tower、front geometry、Fermat、FSM、tower velocity | tower filter、front geometry、Fermat/target handshake、Mission 前半段事件顺序 | 未记录 filtered LiDAR、bbox/path/active pair/cmd_pose/raw PX4 setpoint；文件名不能替代完整叶片控制证据 |
-| `bags/叶片巡检bag包/front_geometry_failure_20260818_103626.bag` | 736.556 s，约 614 MB；含 raw+filtered、tower/front/Fermat/FSM | failure-path、front geometry、双点云输入核对 | 同样缺少结构化 blade/PX4 outlet |
-| `bags/各角度停机bag包/*.bag` | 多角度成功/失败样本 | tower/front/stop-angle 鲁棒性和事件边界 | 不是完整三叶片任务；`45度_3_成功.active` 是未完成文件，不纳入 golden set |
+| `experiment_results/回归数据/全程巡检_成功_1.bag` | 1080.632 s，约 816 MB；含 raw LiDAR、odom/TF、Mapping、tower、front geometry、Fermat、FSM、tower velocity | tower filter、front geometry、Fermat/target handshake、Mission 前半段事件顺序 | 未记录 filtered LiDAR、bbox/path/active pair/cmd_pose/raw PX4 setpoint；文件名不能替代完整叶片控制证据 |
+| `experiment_results/回归数据/叶片巡检bag包/front_geometry_failure_20260818_103626.bag` | 736.556 s，约 614 MB；含 raw+filtered、tower/front/Fermat/FSM | failure-path、front geometry、双点云输入核对 | 同样缺少结构化 blade/PX4 outlet |
+| `experiment_results/回归数据/各角度停机bag包/*.bag` | 多角度成功/失败样本 | tower/front/stop-angle 鲁棒性和事件边界 | 不是完整三叶片任务；已移除未完成的 `45度_3_成功.active` |
 
 现有 bag 没有覆盖附件要求的全部输出，尤其无法验证 blade executor 到 final PX4 command。因此 Phase 2 前需要补一份新的“全接口 golden run”。当前已有 bag 仍可立即用于前半链回归，不应丢弃。
 

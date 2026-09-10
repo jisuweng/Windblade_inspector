@@ -15,16 +15,19 @@
 
 | 包 | 职责与关键生产组件 | 不拥有的职责 |
 |---|---|---|
-| `wtb_interfaces` | `MissionStatus`、`SafetyStatus`、`ControlHealth`、`BladeBBox`、`InspectionPoint`、`InspectionPath`、`InspectionPathArray`、`ActivePointPair` 消息契约 | 算法、状态转移、飞行命令 |
+| `wtb_msgs` | `InspectionPoint`、`ActivePointPair`、`MissionStatus` 跨域消息契约 | 算法、状态转移、飞行命令 |
+| `wtb_perception` | `BladeBBox` 消息与感知组件 | Mission 总任务推进、巡检路径执行、飞行命令 |
+| `wtb_planning` | `InspectionPath`、`InspectionPathArray` 消息与规划组件 | 感知几何估计、Mission 下一阶段决策、车辆命令 |
+| `wtb_control` | `ControlHealth`、`SafetyStatus` 消息与控制组件 | HubRefine 内部搜索阶段、路径生成、仿真真值生成 |
 | `wtb_perception` | `TowerProfilePipeline`（估计、跟踪、滤波）、`FrontGeometryDetector`、`HubRefineManager` / `HubRefineFsm` / `FermatRefiner`、`BladeRestAngleEstimator`、`BladeBBoxTracker`、`BladeGeometry`；ROS 节点负责输入输出适配 | Mission 总任务推进、巡检路径执行、飞行命令 |
 | `wtb_planning` | `BladePathPlanner` 生成和发布路径快照；`BladeExecutor` 拥有逻辑点执行、到达判定、连续性与阶段完成；ROS adapter 转换消息 | 感知几何估计、Mission 下一阶段决策、车辆命令 |
 | `wtb_control` | `MissionFsm` 总任务；`ControlManager` 选择控制参考；`TowerController` / `HubController` / `BladeController`；`CommandLimiter`；`ControllerNode` 唯一正式巡检命令出口；被动 `SafetyMonitor` | HubRefine 内部搜索阶段、路径生成、仿真真值生成 |
 | `wtb_inspection` | 单一 `inspection.launch` 组合环境无关的巡检 runtime，复用子系统配置 | 算法、业务状态、命令仲裁；不拥有自动化 runner 生命周期 |
 | `wtb_pointcloud_mapping` | `initial_pose_frame_node` 生成任务局部 odom；`wtb_mapping_node` 世界点云转换和占据更新 | 塔筒识别、巡检规划、控制 |
-| `livox_to_pointcloud2` | `livox_to_pointcloud2` 节点裁剪 Livox 数据，当前输出仍为 `livox_laser_simulation/CustomMsg` | 定位、占据地图、任务控制 |
+| `livox_to_pointcloud2` | `livox_to_pointcloud2` 节点裁剪 Livox 数据，输入输出均为 `livox_ros_driver2/CustomMsg` | 定位、占据地图、任务控制 |
 | `px4` / `gazebo_ros` / `mavros` / `livox_laser_simulation` | 飞行器与传感器仿真、PX4 SITL、飞控通信 | WTB Mission、感知与巡检路径决策 |
 
-`BladeGeometry` 是 C++ 几何数据结构及相关纯函数，不是独立 ROS 节点；正式传输为 `wtb_interfaces/BladeBBox`。
+`BladeGeometry` 是 C++ 几何数据结构及相关纯函数，不是独立 ROS 节点；正式传输为 `wtb_perception/BladeBBox`。
 
 ## 3. 生产数据流
 
@@ -108,11 +111,11 @@ Mission 决定做什么；Control 决定如何执行当前参考。`wtb_control/
 
 | Topic | ROS message type | 发布者 / owner | 主要订阅者 | 语义 |
 |---|---|---|---|---|
-| `/wtb/mission/status` | `wtb_interfaces/MissionStatus` | Mission | Control、Safety、Planner、Executor | typed authority、epoch、进入时间、任务子状态、blade / fault |
+| `/wtb/mission/status` | `wtb_msgs/MissionStatus` | Mission | Control、Safety、Planner、Executor | typed authority、epoch、进入时间、任务子状态、blade / fault |
 | `/wtb/climb/fsm_state` | `std_msgs/String` | Mission | front_geometry_node、blade_bbox_node、Planner | 同一 owner 的扁平状态投影；当前部分感知仍消费它 |
 | `/wtb/blade_inspection/current_blade_id` | `std_msgs/Int32` | Mission | blade_bbox_node、Planner | 当前任务叶片编号 |
-| `/wtb/safety/status` | `wtb_interfaces/SafetyStatus` | Safety | 外部观测；当前 Mission/Control 不订阅 | level、reason_mask、detail |
-| `/wtb/control/health` | `wtb_interfaces/ControlHealth` | Control | Safety | 周期 header、ready、mavros_connected、offboard |
+| `/wtb/safety/status` | `wtb_control/SafetyStatus` | Safety | 外部观测；当前 Mission/Control 不订阅 | level、reason_mask、detail |
+| `/wtb/control/health` | `wtb_control/ControlHealth` | Control | Safety | 周期 header、ready、mavros_connected、offboard |
 | `/wtb/odom` | `nav_msgs/Odometry` | initial_pose_frame_node | Mapping、感知、Mission、Control、Executor、Safety | 任务局部位姿与速度 |
 | `/wtb/current_cloud_world` | `sensor_msgs/PointCloud2` | wtb_mapping_node | tower_profile_node、Control、Safety | 当前世界点云 |
 | `/wtb/cloud_without_tower` | `sensor_msgs/PointCloud2` | tower_profile_node | Mapping、FrontGeometry、BBox、Mission、Safety | 去塔当前点云 |
@@ -139,12 +142,12 @@ Mission 决定做什么；Control 决定如何执行当前参考。`wtb_control/
 | `/blade_id` | `std_msgs/String` | blade_rest_angle_node | BBox、Mission | 几何叶片识别结果，区别于任务 current_blade_id |
 | `/rest_angle` | `std_msgs/Float32MultiArray` | blade_rest_angle_node | BBox、Mission | 三叶片静止角，单位度 |
 | `/wtb/blade_inspection/rotor_rest_angle` | `std_msgs/Float32` | blade_rest_angle_node | 外部观测 | 转子静止角 |
-| `/blade_bbox/state` | `wtb_interfaces/BladeBBox` | blade_bbox_node | Planner | 有效性、稳定/冻结状态及几何 |
+| `/blade_bbox/state` | `wtb_perception/BladeBBox` | blade_bbox_node | Planner | 有效性、稳定/冻结状态及几何 |
 | `/blade_points` | `sensor_msgs/PointCloud2` | blade_bbox_node | Planner | 叶片点云 |
-| `/blade_inspection/paths` | `wtb_interfaces/InspectionPathArray` | blade_path_planner_node | blade_executor_node | 已发布路径快照、序号、finalized |
-| `/blade_inspection/active_point` | `wtb_interfaces/InspectionPoint` | blade_executor_node | Planner、BBox | 当前逻辑点反馈 |
-| `/blade_inspection/executed_point` | `wtb_interfaces/InspectionPoint` | blade_executor_node | Planner | 已执行逻辑点反馈 |
-| `/wtb/blade_inspection/active_point_pair` | `wtb_interfaces/ActivePointPair` | blade_executor_node | Control、Safety | flight_point 与 observation_point，共用 frame/time |
+| `/blade_inspection/paths` | `wtb_planning/InspectionPathArray` | blade_path_planner_node | blade_executor_node | 已发布路径快照、序号、finalized |
+| `/blade_inspection/active_point` | `wtb_msgs/InspectionPoint` | blade_executor_node | Planner、BBox | 当前逻辑点反馈 |
+| `/blade_inspection/executed_point` | `wtb_msgs/InspectionPoint` | blade_executor_node | Planner | 已执行逻辑点反馈 |
+| `/wtb/blade_inspection/active_point_pair` | `wtb_msgs/ActivePointPair` | blade_executor_node | Control、Safety | flight_point 与 observation_point，共用 frame/time |
 | `/blade_inspection/active_speed` | `std_msgs/Float32` | blade_executor_node | Control | 当前点执行速度参考 |
 | `/wtb/blade_inspection/stage_complete` | `std_msgs/Header` | blade_executor_node | Mission | seq=blade，frame_id=扁平阶段名，stamp=完成时间 |
 | `/wtb/control/reference_valid` | `std_msgs/Bool` | Control | Safety | 当前控制参考有效性 |

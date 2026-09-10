@@ -14,7 +14,7 @@ find_package(catkin REQUIRED COMPONENTS
   tf2_eigen
   pcl_ros
   pcl_conversions
-  livox_laser_simulation
+  livox_ros_driver2
 )
 
 find_package(PCL REQUIRED)
@@ -33,7 +33,7 @@ catkin_package(
     tf2_eigen
     pcl_ros
     pcl_conversions
-    livox_laser_simulation
+    livox_ros_driver2
   DEPENDS PCL EIGEN3
 )
 

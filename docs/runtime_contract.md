@@ -27,7 +27,7 @@
 
 | 节点 | 输入 | 输出 | 关键语义 |
 |---|---|---|---|
-| `livox_to_pointcloud2` | `/livox/lidar` `livox_laser_simulation/CustomMsg`，队列 10 | `/livox/lidar_filtered` 同类型，队列 10 | 保留消息时间；按 FOV/距离裁剪；默认保留输入 frame，除非配置 `output_frame_id` |
+| `livox_to_pointcloud2` | `/livox/lidar` `livox_ros_driver2/CustomMsg`，队列 10 | `/livox/lidar_filtered` 同类型，队列 10 | 保留消息时间；按 FOV/距离裁剪；默认保留输入 frame，除非配置 `output_frame_id` |
 | `initial_pose_frame` | `/iris_0/mavros/vision_odom/odom` `nav_msgs/Odometry`，队列 20 | `/wtb/odom`，队列 20；同时发 TF | 首帧位置作为平移原点；时间戳沿用输入；这是任务局部坐标，不等于任意真实定位源 |
 | `wtb_mapping_node` | `/livox/lidar`、`/wtb/odom`、`/wtb/cloud_without_tower` | `/wtb/current_cloud_world`、`/wtb/occupied_cloud`、`/wtb/free_cloud`、`/wtb/uav_path`、`/wtb/map_debug_info` | 原始点云形成当前世界点云；塔筒剔除点云单独更新占据栅格；世界 frame 为 `map` |
 
@@ -233,7 +233,7 @@
 | `/bri_points` | `PoseArray` | BRI 几何 |
 | `/wtb/tower_profile/axis_reference` | `PointStamped` | 塔轴参考 |
 | `/blade_inspection/requested_path` | `String` | 当前请求段 |
-| `/blade_inspection/active_point` | `wtb_interfaces/InspectionPoint` | 黄色方向修正采样 |
+| `/blade_inspection/active_point` | `wtb_msgs/InspectionPoint` | 黄色方向修正采样 |
 | `/wtb/cloud_without_tower` | `PointCloud2` | 叶片点提取；严格 frame match；记录 cloud/extension stamp |
 
 ### Publishers / Service
@@ -245,7 +245,7 @@
 | `/inspection_paths` | `MarkerArray` / 1 / no | 规划预览可视化，不是执行器路径输入 |
 | `/blade_bbox_status` | `Marker` / 1 / no | 调试状态 |
 | `/blade_bbox/selected_blade_id` | `Int32` / 1 / yes | 选择结果 |
-| `/blade_bbox/state` | `wtb_interfaces/BladeBBox` / 1 / yes | 结构化 bbox；含 `valid/stable/frozen`、`last_cloud_stamp`、`last_extension_stamp` |
+| `/blade_bbox/state` | `wtb_perception/BladeBBox` / 1 / yes | 结构化 bbox；含 `valid/stable/frozen`、`last_cloud_stamp`、`last_extension_stamp` |
 | `/blade_bbox/freeze` | `std_srvs/SetBool` | **实际注册**；冻结/解冻结构化观察盒 |
 
 ### Parameters / Timer / Thread / State

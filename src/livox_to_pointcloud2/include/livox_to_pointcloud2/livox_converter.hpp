@@ -7,7 +7,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 #include <sensor_msgs/PointCloud2.h>
 #include <sensor_msgs/PointField.h>
 
@@ -44,7 +44,7 @@ struct FilterConfig
 struct ConversionResult
 {
   PointCloud2Ptr cropped_pointcloud2;
-  livox_laser_simulation::CustomMsg cropped;
+  livox_ros_driver2::CustomMsg cropped;
   std::size_t input_count = 0;
   std::size_t kept_count = 0;
 };
@@ -64,7 +64,7 @@ public:
     return config_;
   }
 
-  PointCloud2Ptr toPointCloud2(const livox_laser_simulation::CustomMsg& livox_msg) const
+  PointCloud2Ptr toPointCloud2(const livox_ros_driver2::CustomMsg& livox_msg) const
   {
     PointCloud2Ptr cloud = createCloud(livox_msg, livox_msg.points.size());
     std::uint8_t* destination = cloud->data.data();
@@ -76,7 +76,7 @@ public:
     return cloud;
   }
 
-  ConversionResult convert(const livox_laser_simulation::CustomMsg& livox_msg) const
+  ConversionResult convert(const livox_ros_driver2::CustomMsg& livox_msg) const
   {
     ConversionResult result;
     result.input_count = livox_msg.points.size();
@@ -258,7 +258,7 @@ private:
     cloud.point_step = kPointStep;
   }
 
-  PointCloud2Ptr createCloud(const livox_laser_simulation::CustomMsg& livox_msg,
+  PointCloud2Ptr createCloud(const livox_ros_driver2::CustomMsg& livox_msg,
                              const std::size_t point_count) const
   {
     PointCloud2Ptr cloud(new PointCloud2);
@@ -277,7 +277,7 @@ private:
   }
 
   static void writePoint(std::uint8_t* destination,
-                         const livox_laser_simulation::CustomPoint& point)
+                         const livox_ros_driver2::CustomPoint& point)
   {
     const float intensity = static_cast<float>(point.reflectivity);
     write(destination, kXOffset, point.x);

@@ -5,7 +5,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 #include <nav_msgs/Odometry.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
@@ -16,7 +16,7 @@ namespace wtb_pointcloud_mapping
 {
 
 pcl::PointCloud<pcl::PointXYZI>::Ptr livoxCustomMsgToPCL(
-    const livox_laser_simulation::CustomMsgConstPtr& msg);
+    const livox_ros_driver2::CustomMsgConstPtr& msg);
 
 Eigen::Isometry3d odomToTransform(const nav_msgs::Odometry& odom);
 

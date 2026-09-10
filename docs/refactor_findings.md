@@ -404,7 +404,7 @@ Medium：配置迁移本身可能改变解析优先级。
 
 **Location**
 
-`bags/全程巡检_成功_1.bag` 及当前 recorder contract。
+`experiment_results/回归数据/全程巡检_成功_1.bag` 及当前 recorder contract。
 
 **Current Behavior**
 

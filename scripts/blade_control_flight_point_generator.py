@@ -33,12 +33,14 @@ except ImportError:
     ModelStates = None
 from geometry_msgs.msg import Point, PointStamped, PoseStamped, Vector3Stamped
 try:
-    from wtb_interfaces.msg import (
-        BladeBBox, InspectionPath, InspectionPathArray, InspectionPoint)
+    from wtb_perception.msg import BladeBBox
+    from wtb_planning.msg import InspectionPath, InspectionPathArray
+    from wtb_msgs.msg import (
+        InspectionPoint)
 except ModuleNotFoundError as exc:
     raise RuntimeError(
         "未找到已编译的叶片巡检消息，请先在工作区执行: "
-        "catkin build wtb_interfaces") from exc
+        "catkin build wtb_msgs wtb_perception wtb_planning") from exc
 from sensor_msgs import point_cloud2
 from sensor_msgs.msg import PointCloud2
 from std_msgs.msg import ColorRGBA, Int32, String

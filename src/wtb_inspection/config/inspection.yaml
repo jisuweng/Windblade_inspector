@@ -26,7 +26,7 @@ livox_to_pointcloud2:
 
 # MAPPING
 input:
-  # Logical raw CustomMsg input; inspection.launch binds the external source.
+  # Logical raw livox_ros_driver2/CustomMsg input; inspection.launch binds the external source.
   cloud_topic: "lidar"
   odom_topic: &local_odom "/wtb/odom"
   use_tf: false

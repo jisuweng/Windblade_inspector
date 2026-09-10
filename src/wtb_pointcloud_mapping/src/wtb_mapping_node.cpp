@@ -102,7 +102,7 @@ void WTBMappingNode::odomCallback(const nav_msgs::OdometryConstPtr& msg)
   updateAndPublishPath(odom);
 }
 
-void WTBMappingNode::cloudCallback(const livox_laser_simulation::CustomMsgConstPtr& msg)
+void WTBMappingNode::cloudCallback(const livox_ros_driver2::CustomMsgConstPtr& msg)
 {
   const ros::WallTime start_time = ros::WallTime::now();
 

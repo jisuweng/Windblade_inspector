@@ -19,7 +19,7 @@
 #include <gazebo/transport/Node.hh>
 #include <gazebo/common/SystemPaths.hh>
 #include <ignition/math/Vector3.hh>
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 #include <limits>
 #include "livox_laser_simulation/csv_reader.hpp"
 #include "livox_laser_simulation/livox_ode_multiray_shape.h"
@@ -185,8 +185,8 @@ void LivoxPointsPlugin::Load(gazebo::sensors::SensorPtr _parent, sdf::ElementPtr
         case SENSOR_MSG_POINT_CLOUD2_LIVOXPOINTXYZRTLT:
             rosPointPub = rosNode->advertise<sensor_msgs::PointCloud2>(curr_scan_topic, 5);
             break;
-        case livox_laser_simulation_CUSTOM_MSG:
-            rosPointPub = rosNode->advertise<livox_laser_simulation::CustomMsg>(curr_scan_topic, 5);
+        case LIVOX_CUSTOM_MSG:
+            rosPointPub = rosNode->advertise<livox_ros_driver2::CustomMsg>(curr_scan_topic, 5);
             break;
         default:
             break;
@@ -272,7 +272,7 @@ void LivoxPointsPlugin::OnNewLaserScans() {
             case SENSOR_MSG_POINT_CLOUD2_LIVOXPOINTXYZRTLT:
                 PublishPointCloud2XYZRTLT(points_pair);
                 break;
-            case livox_laser_simulation_CUSTOM_MSG:
+            case LIVOX_CUSTOM_MSG:
                 PublishLivoxROSDriverCustomMsg(points_pair);
                 break;
             default:
@@ -785,7 +785,7 @@ void LivoxPointsPlugin::PublishLivoxROSDriverCustomMsg(std::vector<std::pair<int
     msgs::LaserScan *scan = laserMsg.mutable_scan();
     InitializeScan(scan);
 
-    livox_laser_simulation::CustomMsg msg;
+    livox_ros_driver2::CustomMsg msg;
     msg.header.frame_id = frameName;
     msg.header.stamp = ros::Time::now();
     struct timespec tn;
@@ -852,7 +852,7 @@ void LivoxPointsPlugin::PublishLivoxROSDriverCustomMsg(std::vector<std::pair<int
             }
 
             if (!isSelfPoint) {
-                livox_laser_simulation::CustomPoint pt;
+                livox_ros_driver2::CustomPoint pt;
                 pt.x = point_local.X();
                 pt.y = point_local.Y();
                 pt.z = point_local.Z();

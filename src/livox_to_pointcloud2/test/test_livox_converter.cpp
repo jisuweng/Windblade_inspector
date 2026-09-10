@@ -4,14 +4,14 @@
 #include <limits>
 
 #include <gtest/gtest.h>
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 
 #include <livox_to_pointcloud2/livox_converter.hpp>
 
 namespace
 {
 
-livox_laser_simulation::CustomPoint pointAtAngles(const double horizontal_deg,
+livox_ros_driver2::CustomPoint pointAtAngles(const double horizontal_deg,
                                                    const double vertical_deg)
 {
   constexpr double kPi = 3.14159265358979323846;
@@ -19,7 +19,7 @@ livox_laser_simulation::CustomPoint pointAtAngles(const double horizontal_deg,
   const double vertical = vertical_deg * kPi / 180.0;
   const double horizontal_range = std::cos(vertical);
 
-  livox_laser_simulation::CustomPoint point;
+  livox_ros_driver2::CustomPoint point;
   point.x = static_cast<float>(horizontal_range * std::cos(horizontal));
   point.y = static_cast<float>(horizontal_range * std::sin(horizontal));
   point.z = static_cast<float>(std::sin(vertical));
@@ -38,7 +38,7 @@ float readFloat(const sensor_msgs::PointCloud2& cloud, const std::size_t point_i
 
 TEST(LivoxConverter, PublishesCroppedPointCloud2AndCroppedLivoxCloud)
 {
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "livox_link";
   input.timebase = 123456U;
   input.lidar_id = 7U;
@@ -50,7 +50,7 @@ TEST(LivoxConverter, PublishesCroppedPointCloud2AndCroppedLivoxCloud)
       pointAtAngles(0.0, -40.1),
       pointAtAngles(180.0, 0.0),
   };
-  livox_laser_simulation::CustomPoint invalid;
+  livox_ros_driver2::CustomPoint invalid;
   invalid.x = std::numeric_limits<float>::quiet_NaN();
   input.points.push_back(invalid);
   input.point_num = input.points.size();
@@ -74,7 +74,7 @@ TEST(LivoxConverter, PublishesCroppedPointCloud2AndCroppedLivoxCloud)
 
 TEST(LivoxConverter, RangeAffectsBothCroppedOutputsAndFrameOverrideAffectsBoth)
 {
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "sensor";
   input.points = { pointAtAngles(0.0, 0.0), pointAtAngles(0.0, 0.0) };
   input.points[0].x *= 0.5F;
@@ -98,7 +98,7 @@ TEST(LivoxConverter, RangeAffectsBothCroppedOutputsAndFrameOverrideAffectsBoth)
 
 TEST(LivoxConverter, DefaultRangeRejectsPointsFartherThanFifteenMetres)
 {
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "livox_link";
   input.points = {pointAtAngles(0.0, 0.0), pointAtAngles(0.0, 0.0)};
   input.points[0].x = 15.0F;
@@ -114,7 +114,7 @@ TEST(LivoxConverter, DefaultRangeRejectsPointsFartherThanFifteenMetres)
 
 TEST(LivoxConverter, DefaultHeightFilterRejectsGroundPoints)
 {
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "livox_link";
   input.points = {pointAtAngles(0.0, 0.0), pointAtAngles(0.0, 0.0)};
   input.points[0].x = 5.0F;
@@ -132,7 +132,7 @@ TEST(LivoxConverter, DefaultHeightFilterRejectsGroundPoints)
 
 TEST(LivoxConverter, CanPublishUncroppedPointCloud2)
 {
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "livox_link";
   input.points = { pointAtAngles(0.0, 0.0), pointAtAngles(180.0, 0.0) };
   input.points[0].reflectivity = 12;
@@ -154,19 +154,19 @@ TEST(LivoxConverter, CanCropInTiltCompensatedFilterFrameWhilePublishingOriginalP
   constexpr double kPi = 3.14159265358979323846;
   const double pitch = 30.0 * kPi / 180.0;
 
-  livox_laser_simulation::CustomPoint body_forward_seen_by_tilted_lidar;
+  livox_ros_driver2::CustomPoint body_forward_seen_by_tilted_lidar;
   body_forward_seen_by_tilted_lidar.x = static_cast<float>(std::cos(pitch));
   body_forward_seen_by_tilted_lidar.y = 0.0F;
   body_forward_seen_by_tilted_lidar.z = static_cast<float>(std::sin(pitch));
   body_forward_seen_by_tilted_lidar.reflectivity = 11;
 
-  livox_laser_simulation::CustomPoint lidar_forward_after_body_crop;
+  livox_ros_driver2::CustomPoint lidar_forward_after_body_crop;
   lidar_forward_after_body_crop.x = 1.0F;
   lidar_forward_after_body_crop.y = 0.0F;
   lidar_forward_after_body_crop.z = 0.0F;
   lidar_forward_after_body_crop.reflectivity = 22;
 
-  livox_laser_simulation::CustomMsg input;
+  livox_ros_driver2::CustomMsg input;
   input.header.frame_id = "livox_link";
   input.points = { body_forward_seen_by_tilted_lidar, lidar_forward_after_body_crop };
   input.point_num = input.points.size();

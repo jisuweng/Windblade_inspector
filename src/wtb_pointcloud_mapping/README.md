@@ -25,7 +25,7 @@ src/mapping_config.cpp
 
 include/wtb_pointcloud_mapping/ros_conversions.h
 src/ros_conversions.cpp
-  Converts Livox CustomMsg, Odometry, Eigen transforms, and PointCloud2.
+  Converts Livox driver CustomMsg, Odometry, Eigen transforms, and PointCloud2.
 
 include/wtb_pointcloud_mapping/mapping_pipeline.h
 src/mapping_pipeline.cpp
@@ -61,7 +61,11 @@ catkin build wtb_pointcloud_mapping
 source devel/setup.bash
 ```
 
-This workspace vendors a `livox_laser_simulation` package that defines `CustomMsg.msg` and `CustomPoint.msg`, so `source devel/setup.bash` from `WTBinspector_ws` is enough.
+Before building against the real LiDAR driver, source its workspace:
+
+```bash
+source ~/FAST_LIO2_ws/livox_ws/ws_livox/devel/setup.bash
+```
 
 ## Launch
 
@@ -86,7 +90,9 @@ bindings. Its simulation defaults remain `/iris_0/mavros/vision_odom/odom`,
 Real-hardware bindings are not yet known and must be supplied explicitly.
 
 The mapper has a single raw point-cloud subscription: logical `lidar`, bound
-by a node-local remap to `lidar_topic` (`livox_laser_simulation/CustomMsg`). The mapping launch file does not start any LiDAR filter node
+by a node-local remap to `lidar_topic` (`livox_ros_driver2/CustomMsg`). Start
+the Livox driver with `livox_lidar_msg.launch` (`xfer_format:=1`) for this
+input type. The mapping launch file does not start any LiDAR filter node
 and the mapping pipeline does not apply range/FOV/Z filtering to the input cloud.
 
 ## Inputs
@@ -99,14 +105,12 @@ rostopic info /livox/lidar_filtered
 rostopic info /iris_0/mavros/vision_odom/odom
 ```
 
-Check the Livox simulation message fields:
+Check the Livox driver message fields:
 
 ```bash
-rosmsg show livox_laser_simulation/CustomMsg
-rosmsg show livox_laser_simulation/CustomPoint
+rosmsg show livox_ros_driver2/CustomMsg
+rosmsg show livox_ros_driver2/CustomPoint
 ```
-
-The expected `CustomPoint` fields are `x`, `y`, `z`, and `reflectivity`. If your message uses a different intensity field, update `convertLivoxCustomMsgToPCL()` in `src/wtb_mapping_node.cpp`.
 
 Check the odometry frame semantics:
 

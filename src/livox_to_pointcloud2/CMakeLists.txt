@@ -6,13 +6,13 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(catkin REQUIRED COMPONENTS
-  livox_laser_simulation
+  livox_ros_driver2
   roscpp
   sensor_msgs
 )
 
 catkin_package(
-  CATKIN_DEPENDS livox_laser_simulation roscpp sensor_msgs
+  CATKIN_DEPENDS livox_ros_driver2 roscpp sensor_msgs
 )
 
 add_compile_options(-Wall -Wextra -Wpedantic)

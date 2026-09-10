@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string>
 
-#include <livox_laser_simulation/CustomMsg.h>
+#include <livox_ros_driver2/CustomMsg.h>
 #include <ros/ros.h>
 
 #include <livox_to_pointcloud2/livox_converter.hpp>
@@ -18,12 +18,12 @@ public:
   {
     loadParameters();
     cropped_publisher_ =
-        nh_.advertise<livox_laser_simulation::CustomMsg>(cropped_topic_, queue_size_);
+        nh_.advertise<livox_ros_driver2::CustomMsg>(cropped_topic_, queue_size_);
     subscriber_ = nh_.subscribe(input_topic_, queue_size_, &LivoxToPointCloud2::cloudCallback,
                                 this, ros::TransportHints().tcpNoDelay());
 
     const FilterConfig& config = converter_.config();
-    ROS_INFO_STREAM("[LivoxToPointCloud2] subscribing to livox_laser_simulation/CustomMsg: "
+    ROS_INFO_STREAM("[LivoxToPointCloud2] subscribing to livox_ros_driver2/CustomMsg: "
                     << input_topic_);
     ROS_INFO_STREAM("[LivoxToPointCloud2] cropped Livox CustomMsg: " << cropped_topic_);
     ROS_INFO_STREAM("[LivoxToPointCloud2] horizontal_fov=" << config.horizontal_fov_deg
@@ -72,7 +72,7 @@ private:
     queue_size_ = std::max(1, queue_size_);
   }
 
-  void cloudCallback(const livox_laser_simulation::CustomMsgConstPtr& input)
+  void cloudCallback(const livox_ros_driver2::CustomMsgConstPtr& input)
   {
     const ConversionResult result = converter_.convert(*input);
     cropped_publisher_.publish(result.cropped);

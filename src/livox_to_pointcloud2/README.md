@@ -1,9 +1,9 @@
 # livox_to_pointcloud2
 
-ROS1 node that subscribes to `livox_laser_simulation/CustomMsg`, applies the
+ROS1 node that subscribes to `livox_ros_driver2/CustomMsg`, applies the
 Livox FOV/range crop, and publishes one output topic:
 
-- `/livox/lidar_filtered`: cropped cloud as `livox_laser_simulation/CustomMsg`.
+- `/livox/lidar_filtered`: cropped cloud as `livox_ros_driver2/CustomMsg`.
 
 The default crop tests points in a body-aligned filter frame using the bundled
 `iris_mid360` LiDAR mount pose (`x=0.07`, `z=0.072`, `pitch=0.3925`). This
@@ -26,7 +26,7 @@ The Livox output preserves `CustomPoint` fields and message metadata.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `input_topic` | `lidar` | Logical `livox_laser_simulation/CustomMsg` input; the launch argument of the same name sets its remap target |
+| `input_topic` | `lidar` | Logical `livox_ros_driver2/CustomMsg` input; the launch argument of the same name sets its remap target |
 | `cropped_topic` | `/livox/lidar_filtered` | Cropped Livox CustomMsg |
 | `horizontal_fov_deg` | `80.0` | Total horizontal FOV, i.e. +/-40 degrees |
 | `vertical_fov_deg` | `80.0` | Total vertical FOV, used only when `use_vertical_fov=true` |

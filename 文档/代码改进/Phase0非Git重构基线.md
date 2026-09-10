@@ -44,7 +44,7 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| Bag | `bags/叶片巡检bag包/front_geometry_failure_20260818_103626.bag` |
+| Bag | `experiment_results/回归数据/叶片巡检bag包/front_geometry_failure_20260818_103626.bag` |
 | 大小 | `613984199` bytes |
 | SHA-256 | `398de919012f1c46db15c5736a905375a4d1d4e744cada4ecd0ec1ac44f0824c` |
 | 时长 | `736.556 s` |

@@ -29,14 +29,16 @@ from std_msgs.msg import (Bool, Float32, Float32MultiArray, Float64, Header,
                           Int32, String)
 from std_srvs.srv import SetBool, Trigger, TriggerResponse
 from visualization_msgs.msg import Marker, MarkerArray
-from wtb_interfaces.msg import ActivePointPair
+from wtb_msgs.msg import ActivePointPair
 
 try:
-    from wtb_interfaces.msg import BladeBBox, InspectionPathArray, InspectionPoint
+    from wtb_perception.msg import BladeBBox
+    from wtb_planning.msg import InspectionPathArray
+    from wtb_msgs.msg import InspectionPoint
 except ModuleNotFoundError as exc:
     raise RuntimeError(
         "未找到已编译的叶片巡检消息，请先在工作区执行: "
-        "catkin build wtb_interfaces") from exc
+        "catkin build wtb_msgs wtb_perception wtb_planning") from exc
 
 
 # 状态名保持为稳定接口，RViz、日志和上层程序均可直接使用。

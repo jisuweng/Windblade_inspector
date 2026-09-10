@@ -12,7 +12,7 @@ namespace wtb_pointcloud_mapping
 {
 
 pcl::PointCloud<pcl::PointXYZI>::Ptr livoxCustomMsgToPCL(
-    const livox_laser_simulation::CustomMsgConstPtr& msg)
+    const livox_ros_driver2::CustomMsgConstPtr& msg)
 {
   pcl::PointCloud<pcl::PointXYZI>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZI>);
   if (!msg)
